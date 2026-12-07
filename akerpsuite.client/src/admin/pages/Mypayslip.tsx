@@ -110,7 +110,7 @@ export default function EmployeeDashboard() {
             { label: "HRA", amount: data.hra },
             { label: "TA", amount: data.ta },
             { label: "Special allowance", amount: data.specialAllow },
-            { label: "Overtime", amount: data.overtimeAmount },
+            
         ].filter((e) => e.amount > 0)
         : [];
 

@@ -33,6 +33,32 @@ function calcStatutory(basic, epfBasic) {
     };
 }
 
+// Monthly CTC = monthly Gross (Basic + HRA + Other) + Employer EPF 12% + Employer ESIC 3.25%
+// Overtime is never part of this.
+function calcMonthlyCtc(d) {
+    const basic = Number(d.basic ?? 0);
+    const hra = Number(d.hra ?? 0);
+    const other = Number(d.specialAllow ?? 0);
+    const epfBasic = Number(d.epfBasic ?? basic);
+    const gross = r2(basic + hra + other);
+    const erPf = r2(epfBasic * PF_RATE);
+    const erEsi = basic > 0 && basic <= ESIC_WAGE_LIMIT ? r2(basic * ESIC_ER_RATE) : 0;
+    return r2(gross + erPf + erEsi);
+}
+
+// Logged-in user helpers
+const getLoggedInUser = () => JSON.parse(localStorage.getItem("user") || "{}");
+const isHrOrAdmin = (u) => /admin|hr/i.test(`${u?.role ?? ""} ${u?.roleName ?? ""}`);
+const getMyEmpId = (u) => u?.empId ?? u?.EmpId ?? u?.employeeId ?? null;
+
+// HR/Admin see everyone. Other users see only their own salary row.
+const canSeePayrollRow = (d) => {
+    const u = getLoggedInUser();
+    if (isHrOrAdmin(u)) return true;
+    const myId = getMyEmpId(u);
+    return myId != null && String(d.empId) === String(myId);
+};
+
 // 🔧 Must exactly match backend `validTypes` in PayrollService.AddDeductionAsync
 const DEDUCTION_TYPES = [
     { value: "UniformViolation", label: "Uniform Code Not Followed" },
@@ -42,6 +68,7 @@ const DEDUCTION_TYPES = [
     { value: "Fine", label: "Fine" },
     { value: "Disciplinary", label: "Disciplinary Deduction" },
     { value: "AdvanceAdjustment", label: "Advance Salary Adjustment" },
+    { value: "LateAttendance", label: "Late Attendance" },
     { value: "Other", label: "Other" },
 ];
 
@@ -373,7 +400,7 @@ function SalaryTab({ structures, onRefresh }) {
                 <table className="w-full text-sm border-collapse whitespace-nowrap min-w-[1000px]">
                     <thead className="bg-slate-50/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold border-b border-slate-200">
                         <tr>
-                            {["Employee", "Basic", "EPF Basic", "HRA", "Special Allow.", "Gross CTC", "Effective From", "Action"].map(h => (
+                            {["Employee", "Basic", "EPF Basic", "HRA", "Special Allow.", "Monthly Gross", "Monthly CTC", "Effective From", "Action"].map(h => (
                                 <th key={h} className="px-5 py-4 text-left">{h}</th>
                             ))}
                         </tr>
@@ -382,7 +409,8 @@ function SalaryTab({ structures, onRefresh }) {
                         {filtered.length === 0 ? (
                             <tr><td colSpan={9} className="px-5 py-12 text-center text-slate-400 font-medium">No salary records found.</td></tr>
                         ) : filtered.map((s, i) => {
-                            const gross = (s.basic ?? 0) + (s.hra ?? 0) + (s.specialAllow ?? 0);
+                            const gross = r2((s.basic ?? 0) + (s.hra ?? 0) + (s.specialAllow ?? 0));
+                            const ctc = calcMonthlyCtc(s);
                             return (
                                 <tr key={s.salId ?? i} className="hover:bg-slate-50/60 transition-colors">
                                     <td className="px-5 py-4">
@@ -391,12 +419,12 @@ function SalaryTab({ structures, onRefresh }) {
                                         </div>
                                         <div className="text-xs font-mono font-bold text-amber-600 mt-0.5">{s.empCode || `#${s.empId}`}</div>
                                     </td>
-                                   
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.basic)}</td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.epfBasic ?? s.basic)}</td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.hra)}</td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.specialAllow)}</td>
-                                    <td className="px-5 py-4 font-mono font-bold text-emerald-700">{fmtINR(gross)}</td>
+                                    <td className="px-5 py-4 font-mono font-semibold text-slate-800">{fmtINR(gross)}</td>
+                                    <td className="px-5 py-4 font-mono font-bold text-emerald-700">{fmtINR(ctc)}</td>
                                     <td className="px-5 py-4 text-slate-500 font-medium text-xs">{s.effectiveFrom ? s.effectiveFrom.slice(0, 10) : "—"}</td>
                                     <td className="px-5 py-4">
                                         <button
@@ -419,39 +447,55 @@ function SalaryTab({ structures, onRefresh }) {
 
 function PayrollResultTable({ title, period, list, loading }) {
     if (!period) return null;
+
+    const rows = (list ?? [])
+        .filter(canSeePayrollRow)
+        .map(d => {
+            const c = computeSheetRow(d);
+            return {
+                ...d,
+                _gross: c.S,
+                _pf: c.T,
+                _ded: c.V,
+                _net: c.W,
+                _ctc: calcMonthlyCtc(d),
+            };
+        });
+
     return (
         <div className="space-y-2">
             <p className="text-xs font-bold uppercase tracking-wider text-slate-500 ml-1">
                 {title} — {MONTHS[(period.month ?? 1) - 1]} {period.year}
-                {!loading && <span className="text-slate-400 font-normal normal-case"> · {list?.length ?? 0} employee(s)</span>}
+                {!loading && <span className="text-slate-400 font-normal normal-case"> · {rows.length} employee(s)</span>}
             </p>
             <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-sm bg-white">
-                <table className="w-full text-sm border-collapse whitespace-nowrap min-w-[1000px]">
+                <table className="w-full text-sm border-collapse whitespace-nowrap min-w-[1100px]">
                     <thead className="bg-slate-50/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold border-b border-slate-200">
                         <tr>
-                            {["Employee", "Basic", "HRA", "Special Allow.", "Gross", "PF", "Deductions", "Net pay", "Status"].map(h => (
+                            {["Employee", "Basic", "HRA", "Special Allow.", "Gross", "PF", "Deductions", "Net pay", "Monthly CTC", "Status"].map(h => (
                                 <th key={h} className="px-5 py-4 text-left">{h}</th>
                             ))}
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                         {loading ? (
-                            <tr><td colSpan={9} className="px-5 py-12 text-center text-amber-500 font-bold animate-pulse">Loading…</td></tr>
-                        ) : !list || list.length === 0 ? (
-                            <tr><td colSpan={9} className="px-5 py-12 text-center text-slate-400 font-medium">No records found for this period.</td></tr>
-                        ) : list.map((d, i) => (
+                            <tr><td colSpan={10} className="px-5 py-12 text-center text-amber-500 font-bold animate-pulse">Loading…</td></tr>
+                        ) : rows.length === 0 ? (
+                            <tr><td colSpan={10} className="px-5 py-12 text-center text-slate-400 font-medium">No records found for this period.</td></tr>
+                        ) : rows.map((d, i) => (
                             <tr key={d.payrollId ?? d.empId ?? i} className="hover:bg-slate-50/60 transition-colors">
                                 <td className="px-5 py-4">
-                                    <div className="font-bold text-slate-900">{d.empName ?? `${d.firstName ?? ""} ${d.lastName ?? ""}`.trim() ?? `EMP-${d.empId}`}</div>
+                                    <div className="font-bold text-slate-900">{d.empName ?? `${d.firstName ?? ""} ${d.lastName ?? ""}`.trim()}</div>
                                     <div className="text-xs font-mono font-bold text-amber-600 mt-0.5">#{d.empId}</div>
                                 </td>
                                 <td className="px-5 py-4 font-mono">{fmtINR(d.basic)}</td>
                                 <td className="px-5 py-4 font-mono">{fmtINR(d.hra)}</td>
                                 <td className="px-5 py-4 font-mono">{fmtINR(d.specialAllow ?? d.specialAllowance)}</td>
-                                <td className="px-5 py-4 font-mono font-semibold text-slate-800">{fmtINR(d.grossEarning ?? d.grossSalary ?? d.grossPay ?? d.totalGross)}</td>
-                                <td className="px-5 py-4 font-mono">{fmtINR(d.pfDeduction ?? d.pfAmount ?? d.pfEmployee)}</td>
-                                <td className="px-5 py-4 font-mono text-rose-600">{fmtINR(d.totalDeduction ?? d.totalDeductions)}</td>
-                                <td className="px-5 py-4 font-mono font-bold text-emerald-700">{fmtINR(d.netSalary ?? d.netPay)}</td>
+                                <td className="px-5 py-4 font-mono font-semibold text-slate-800">{fmtINR(d._gross)}</td>
+                                <td className="px-5 py-4 font-mono">{fmtINR(d._pf)}</td>
+                                <td className="px-5 py-4 font-mono text-rose-600">{fmtINR(d._ded)}</td>
+                                <td className="px-5 py-4 font-mono font-bold text-emerald-700">{fmtINR(d._net)}</td>
+                                <td className="px-5 py-4 font-mono font-bold text-slate-900">{fmtINR(d._ctc)}</td>
                                 <td className="px-5 py-4"><Badge status={d.status} /></td>
                             </tr>
                         ))}
