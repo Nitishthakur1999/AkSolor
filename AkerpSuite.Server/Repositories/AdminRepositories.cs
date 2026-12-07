@@ -1114,7 +1114,7 @@ namespace AkerpSuite.Server.Repositories
                     p_approved_by = request.ApprovedBy,
                     p_remarks = request.Remarks,
                     p_forwarded_to_role = request.ForwardedToRole,
-                    p_leave_type_id = request.LeaveTypeId   // WAPAS ADD
+                    p_leave_type_id = request.LeaveTypeId   
                 },
                 commandType: System.Data.CommandType.StoredProcedure);
             return (rows ?? 0) > 0;
@@ -2050,6 +2050,19 @@ namespace AkerpSuite.Server.Repositories
                 "sp_GetActiveEmployeesBasic",
                 commandType: CommandType.StoredProcedure);
             return result.ToList();
+        }
+
+        public async Task<HashSet<int>> GetOandMEmployeeIdsAsync()
+        {
+            using var conn = _context.CreateConnection();
+            const string sql = @"
+        SELECT e.emp_id
+        FROM employees e
+        JOIN departments d ON d.dept_id = e.dept_id
+        WHERE REPLACE(d.dept_name, ' ', '') = 'O&M'";
+
+            var ids = await conn.QueryAsync<int>(sql);
+            return ids.ToHashSet();
         }
 
         public async Task<List<SundayDutyRecord>> GetSundayDutyRecordsAsync(DateTime monthStart, DateTime monthEnd)

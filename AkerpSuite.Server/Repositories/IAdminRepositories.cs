@@ -246,6 +246,7 @@ namespace AkerpSuite.Server.Repositories
 
         #region Sunday work
         Task<List<EmployeeBasicDto>> GetActiveEmployeesBasicAsync();
+        Task<HashSet<int>> GetOandMEmployeeIdsAsync();
         Task<List<SundayDutyRecord>> GetSundayDutyRecordsAsync(DateTime monthStart, DateTime monthEnd);
         Task<List<SundayLedgerRecord>> GetSundayLedgerAsync(int month, int year);
         Task<List<HolidayDto>> GetHolidaysByMonthAsync(int month, int year);

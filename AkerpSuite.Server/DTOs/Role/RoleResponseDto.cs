@@ -578,34 +578,14 @@ namespace AkerpSuite.Server.DTOs.Role
         public int SrNo { get; set; }
         public int EmpId { get; set; }
         public string EmployeeName { get; set; } = string.Empty;
-
+        public bool IsOandM { get; set; }
         public List<SundayCellDto> Cells { get; set; } = new();
-
         public decimal MonthDutyCount { get; set; }
         public decimal MonthCompOff { get; set; }
         public decimal PreviousBalance { get; set; }
         public decimal FinalDues { get; set; }
     }
 
-    //public class SundayHolidayStatusReportDto
-    //{
-    //    public string CompanyName { get; set; } = "AKS SOLAR SYSTEMS PRIVATE LIMITED";
-    //    public int Month { get; set; }
-    //    public int Year { get; set; }
-    //    public string MonthName { get; set; } = string.Empty;
-
-    //    public List<DateTime> SundayDates { get; set; } = new();
-    //    public List<SundayHolidayStatusRowDto> Rows { get; set; } = new();
-
-    //    public string PreparedByName { get; set; } = "Asha Thakur";
-    //    public string PreparedByDesignation { get; set; } = "Sr. Manager (HR & Social Media)";
-
-    //    public string VerifiedByName { get; set; } = "Vivek Grover";
-    //    public string VerifiedByDesignation { get; set; } = "Director-Operations, Sales & Marketing";
-
-    //    public string FinalVerifiedByName { get; set; } = "Kapil Sharma";
-    //    public string FinalVerifiedByDesignation { get; set; } = "Chairman Cum Managing Director";
-    //}
     public class SundayHolidayStatusReportDto
     {
         public string CompanyName { get; set; } = "AKS SOLAR SYSTEMS PRIVATE LIMITED";

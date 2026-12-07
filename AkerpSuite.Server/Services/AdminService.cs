@@ -1659,6 +1659,7 @@ namespace AkerpSuite.Server.Services
         #endregion
 
         #region Sunday work
+
         //public async Task<SundayHolidayStatusReportDto> GetSundayHolidayStatusAsync(int month, int year)
         //{
         //    var sundayDates = GetSundaysInMonth(month, year);
@@ -1670,13 +1671,15 @@ namespace AkerpSuite.Server.Services
 
         //    var dutyRecords = await _repository.GetSundayDutyRecordsAsync(monthStart, monthEnd);
         //    var ledgerRecords = await _repository.GetSundayLedgerAsync(month, year);
+        //    var holidays = await _repository.GetHolidaysByMonthAsync(month, year);
 
         //    var report = new SundayHolidayStatusReportDto
         //    {
         //        Month = month,
         //        Year = year,
         //        MonthName = $"{CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month).ToUpper()} {year}",
-        //        SundayDates = sundayDates
+        //        SundayDates = sundayDates,
+        //        Holidays = holidays
         //    };
 
         //    int sr = 1;
@@ -1694,9 +1697,16 @@ namespace AkerpSuite.Server.Services
         //            MonthCompOff = ledger?.CompOffUsed ?? 0,
         //        };
 
-        //        foreach (var date in sundayDates)
+        //        // Sunday + holiday dates, sorted (holiday priority: same din par holiday)
+        //        var columnDates = sundayDates
+        //            .Concat(holidays.Select(h => h.HolidayDate.Date))
+        //            .Distinct()
+        //            .OrderBy(d => d)
+        //            .ToList();
+
+        //        foreach (var date in columnDates)
         //        {
-        //            var record = dutyRecords.FirstOrDefault(d => d.EmpId == emp.EmpId && d.DutyDate.Date == date.Date);
+        //            var record = dutyRecords.FirstOrDefault(d => d.EmpId == emp.EmpId && d.DutyDate.Date == date);
 
         //            string cellStatus;
         //            if (record != null)
@@ -1704,6 +1714,10 @@ namespace AkerpSuite.Server.Services
         //                cellStatus = record.Status == "ON-DUTY" && !string.IsNullOrWhiteSpace(record.Location)
         //                    ? $"ON-DUTY-{record.Location.ToUpper()}"
         //                    : record.Status;
+        //            }
+        //            else if (holidays.Any(h => h.HolidayDate.Date == date))
+        //            {
+        //                cellStatus = "HOLIDAY";
         //            }
         //            else
         //            {
@@ -1732,6 +1746,7 @@ namespace AkerpSuite.Server.Services
             var dutyRecords = await _repository.GetSundayDutyRecordsAsync(monthStart, monthEnd);
             var ledgerRecords = await _repository.GetSundayLedgerAsync(month, year);
             var holidays = await _repository.GetHolidaysByMonthAsync(month, year);
+            var omIds = await _repository.GetOandMEmployeeIdsAsync();   // NEW
 
             var report = new SundayHolidayStatusReportDto
             {
@@ -1746,15 +1761,17 @@ namespace AkerpSuite.Server.Services
             foreach (var emp in employees)
             {
                 var ledger = ledgerRecords.FirstOrDefault(l => l.EmpId == emp.EmpId);
+                bool isOm = omIds.Contains(emp.EmpId);   // NEW
 
                 var row = new SundayHolidayStatusRowDto
                 {
                     SrNo = sr++,
                     EmpId = emp.EmpId,
                     EmployeeName = emp.FullName.ToUpper(),
-                    PreviousBalance = ledger?.OpeningBalance ?? 0,
-                    MonthDutyCount = ledger?.DutyCount ?? 0,
-                    MonthCompOff = ledger?.CompOffUsed ?? 0,
+                    IsOandM = isOm,                                               // NEW
+                    PreviousBalance = isOm ? 0 : (ledger?.OpeningBalance ?? 0),   // CHANGED
+                    MonthDutyCount = isOm ? 0 : (ledger?.DutyCount ?? 0),        // CHANGED
+                    MonthCompOff = isOm ? 0 : (ledger?.CompOffUsed ?? 0),      // CHANGED
                 };
 
                 // Sunday + holiday dates, sorted (holiday priority: same din par holiday)
@@ -1793,6 +1810,7 @@ namespace AkerpSuite.Server.Services
 
             return report;
         }
+
         public async Task<byte[]> GetSundayHolidayStatusPdfAsync(int month, int year)
         {
             var report = await GetSundayHolidayStatusAsync(month, year);

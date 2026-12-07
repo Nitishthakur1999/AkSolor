@@ -12,6 +12,27 @@ const currentYear = new Date().getFullYear();
 const currentMonth = new Date().getMonth() + 1;
 const todayISO = new Date().toISOString().slice(0, 10);
 
+// Statutory rules (as per client's salary sheet)
+const PF_RATE = 0.12;            // EPF 12% (employee) and 12% (employer share) on EPF Basic
+const ESIC_EMP_RATE = 0.0075;    // ESIC employee 0.75% on Basic
+const ESIC_ER_RATE = 0.0325;     // ESIC employer 3.25% on Basic
+const ESIC_WAGE_LIMIT = 21000;   // ESIC not applicable when Basic is above this
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+// Auto-calculates the monthly statutory amounts from Basic / EPF Basic
+function calcStatutory(basic, epfBasic) {
+    const b = parseFloat(basic) || 0;
+    const e = epfBasic !== "" && epfBasic != null ? (parseFloat(epfBasic) || 0) : b;
+    const pf = r2(e * PF_RATE);
+    const esiOn = b > 0 && b <= ESIC_WAGE_LIMIT;
+    return {
+        pfEmployee: String(pf),
+        pfEmployer: String(pf),
+        esicEmployee: esiOn ? String(r2(b * ESIC_EMP_RATE)) : "0",
+        esicEmployer: esiOn ? String(r2(b * ESIC_ER_RATE)) : "0",
+    };
+}
+
 // 🔧 Must exactly match backend `validTypes` in PayrollService.AddDeductionAsync
 const DEDUCTION_TYPES = [
     { value: "UniformViolation", label: "Uniform Code Not Followed" },
@@ -95,7 +116,7 @@ function MonthYearPicker({ month, year, onChange }) {
     );
 }
 
-function EmployeePicker({ label = "Employee *", value, onChange, required = true, placeholder = "Search by name or ID...", width = "100%", disabled = false }: any) {
+function EmployeePicker({ label = "Employee *", value, onChange, required = true, placeholder = "Search by name or ID...", width = "100%", disabled = false, initialName = "" }: any) {
     const [employees, setEmployees] = useState([]);
     const [search, setSearch] = useState("");
     const [showDropdown, setShowDropdown] = useState(false);
@@ -118,7 +139,8 @@ function EmployeePicker({ label = "Employee *", value, onChange, required = true
 
     useEffect(() => {
         if (!value) setSelectedName("");
-    }, [value]);
+        else if (initialName) setSelectedName(initialName);
+    }, [value, initialName]);
 
     const filtered = search.trim()
         ? employees.filter(emp => {
@@ -180,21 +202,56 @@ function EmployeePicker({ label = "Employee *", value, onChange, required = true
 }
 
 // ── 1. Salary Structure Tab ───────────────────────────────────────────────
-function SalaryTab({ structures }) {
+function SalaryTab({ structures, onRefresh }) {
     const [showForm, setShowForm] = useState(false);
     const [search, setSearch] = useState("");
     const [saving, setSaving] = useState(false);
+    const [editingName, setEditingName] = useState("");   // non-empty => edit mode
 
     const emptyForm = {
         empId: "", structureId: "1",
-        basic: "", epfBasic: "", hra: "", ta: "", da: "", specialAllow: "",
+        basic: "", epfBasic: "", hra: "", specialAllow: "",
         pfEmployee: "", pfEmployer: "", esicEmployee: "0", esicEmployer: "0",
         tds: "0", professionalTax: "200",
         effectiveFrom: todayISO, createdBy: "1"
     };
     const [form, setForm] = useState(emptyForm);
 
-    const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
+    // Basic / EPF Basic change => PF & ESIC amounts are recalculated automatically (still editable afterwards)
+    const set = (k) => (e) => {
+        const v = e.target.value;
+        setForm(f => {
+            const next = { ...f, [k]: v };
+            if (k === "basic" || k === "epfBasic") Object.assign(next, calcStatutory(next.basic, next.epfBasic));
+            return next;
+        });
+    };
+
+    const closeForm = () => { setShowForm(false); setEditingName(""); setForm(emptyForm); };
+
+    const startEdit = (s) => {
+        const auto = calcStatutory(s.basic, s.epfBasic ?? "");
+        const val = (x, fallback = "") => (x == null ? fallback : String(x));
+        setForm({
+            empId: s.empId,
+            structureId: val(s.structureId, "1"),
+            basic: val(s.basic),
+            epfBasic: val(s.epfBasic),
+            hra: val(s.hra),
+            specialAllow: val(s.specialAllow),
+            pfEmployee: val(s.pfEmployee, auto.pfEmployee),
+            pfEmployer: val(s.pfEmployer, auto.pfEmployer),
+            esicEmployee: val(s.esicEmployee, auto.esicEmployee),
+            esicEmployer: val(s.esicEmployer, auto.esicEmployer),
+            tds: val(s.tds, "0"),
+            professionalTax: val(s.professionalTax, "200"),
+            effectiveFrom: todayISO,
+            createdBy: "1",
+        });
+        setEditingName(`${s.firstName ?? ""} ${s.lastName ?? ""} (${s.empCode || `#${s.empId}`})`.trim());
+        setShowForm(true);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    };
 
     const filtered = useMemo(() => {
         if (!search.trim()) return structures;
@@ -219,8 +276,8 @@ function SalaryTab({ structures }) {
                 basic: parseFloat(form.basic),
                 epfBasic: form.epfBasic ? parseFloat(form.epfBasic) : parseFloat(form.basic),
                 hra: parseFloat(form.hra) || 0,
-                ta: parseFloat(form.ta) || 0,
-                da: parseFloat(form.da) || 0,
+                ta: 0,   // TA removed from salary structure
+                da: 0,   // DA removed from salary structure
                 specialAllow: parseFloat(form.specialAllow) || 0,
                 pfEmployee: parseFloat(form.pfEmployee) || 0,
                 pfEmployer: parseFloat(form.pfEmployer) || 0,
@@ -232,10 +289,8 @@ function SalaryTab({ structures }) {
                 createdBy: parseInt(form.createdBy) || 1,
             });
             if (res.Success || res.success) {
-                alert("Salary structure saved!");
-                setShowForm(false);
-                setForm(emptyForm);
-                window.location.reload();
+                closeForm();
+                await onRefresh();
             } else {
                 alert(res.Message || "Failed to save salary structure.");
             }
@@ -251,8 +306,6 @@ function SalaryTab({ structures }) {
         { label: "Basic (₹) *", key: "basic", type: "number", ph: "80000" },
         { label: "EPF Basic (₹)", key: "epfBasic", type: "number", ph: "15000" },
         { label: "HRA (₹)", key: "hra", type: "number", ph: "25000" },
-        { label: "TA (₹)", key: "ta", type: "number", ph: "5000" },
-        { label: "DA (₹)", key: "da", type: "number", ph: "3000" },
         { label: "Special Allowance (₹)", key: "specialAllow", type: "number", ph: "8000" },
         { label: "PF Employee (₹)", key: "pfEmployee", type: "number", ph: "9600" },
         { label: "PF Employer (₹)", key: "pfEmployer", type: "number", ph: "9600" },
@@ -274,7 +327,7 @@ function SalaryTab({ structures }) {
                     />
                 </div>
                 <button
-                    onClick={() => setShowForm(v => !v)}
+                    onClick={() => (showForm ? closeForm() : setShowForm(true))}
                     className="px-5 py-2.5 bg-amber-400 text-[#0b2836] text-xs sm:text-sm font-bold rounded-xl hover:bg-amber-500 transition-all shadow-sm flex items-center gap-2"
                 >
                     <i className={`fa-solid ${showForm ? "fa-xmark" : "fa-plus"}`} /> {showForm ? "Cancel" : "Set Salary"}
@@ -283,11 +336,15 @@ function SalaryTab({ structures }) {
 
             {showForm && (
                 <form onSubmit={handleSave} className="bg-slate-50 border border-slate-200 rounded-2xl p-6 space-y-5 animate-in fade-in duration-200 shadow-sm">
-                    <p className="text-sm font-bold text-slate-800">Set / Update Salary Structure</p>
+                    <p className="text-sm font-bold text-slate-800">
+                        {editingName ? `Edit Salary Structure — ${editingName}` : "Set / Update Salary Structure"}
+                    </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
                         <EmployeePicker
                             value={form.empId}
                             onChange={(id) => setForm(f => ({ ...f, empId: id }))}
+                            disabled={!!editingName}
+                            initialName={editingName}
                         />
                         {fields.map(({ label, key, type, ph }) => (
                             <Field key={key} label={label}>
@@ -300,6 +357,8 @@ function SalaryTab({ structures }) {
                     </div>
                     <p className="text-xs text-slate-400 font-medium">
                         Leave "EPF Basic" blank to use the same value as Basic. Set it separately only when EPF is calculated on a capped wage.
+                        PF (12%) and ESIC (0.75% / 3.25% on Basic, only when Basic ≤ ₹21,000) are auto-filled from Basic / EPF Basic; you can still override them.
+                        {editingName && " Saving creates the updated structure effective from the date above."}
                     </p>
                     <div className="flex justify-end pt-3 border-t border-slate-200/60">
                         <button
@@ -314,16 +373,16 @@ function SalaryTab({ structures }) {
                 <table className="w-full text-sm border-collapse whitespace-nowrap min-w-[1000px]">
                     <thead className="bg-slate-50/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold border-b border-slate-200">
                         <tr>
-                            {["Employee", "Structure", "Basic", "EPF Basic", "HRA", "TA", "DA", "Special Allow.", "Gross CTC", "Effective From"].map(h => (
+                            {["Employee", "Basic", "EPF Basic", "HRA", "Special Allow.", "Gross CTC", "Effective From", "Action"].map(h => (
                                 <th key={h} className="px-5 py-4 text-left">{h}</th>
                             ))}
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                         {filtered.length === 0 ? (
-                            <tr><td colSpan={10} className="px-5 py-12 text-center text-slate-400 font-medium">No salary records found.</td></tr>
+                            <tr><td colSpan={9} className="px-5 py-12 text-center text-slate-400 font-medium">No salary records found.</td></tr>
                         ) : filtered.map((s, i) => {
-                            const gross = (s.basic ?? 0) + (s.hra ?? 0) + (s.ta ?? 0) + (s.da ?? 0) + (s.specialAllow ?? 0);
+                            const gross = (s.basic ?? 0) + (s.hra ?? 0) + (s.specialAllow ?? 0);
                             return (
                                 <tr key={s.salId ?? i} className="hover:bg-slate-50/60 transition-colors">
                                     <td className="px-5 py-4">
@@ -332,19 +391,22 @@ function SalaryTab({ structures }) {
                                         </div>
                                         <div className="text-xs font-mono font-bold text-amber-600 mt-0.5">{s.empCode || `#${s.empId}`}</div>
                                     </td>
-                                    <td className="px-5 py-4">
-                                        <span className="px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200/50 rounded-lg text-[11px] font-bold">
-                                            {s.structureName ?? (s.structureId ? `#${s.structureId}` : "—")}
-                                        </span>
-                                    </td>
+                                   
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.basic)}</td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.epfBasic ?? s.basic)}</td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.hra)}</td>
-                                    <td className="px-5 py-4 font-mono">{fmtINR(s.ta)}</td>
-                                    <td className="px-5 py-4 font-mono">{fmtINR(s.da)}</td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.specialAllow)}</td>
                                     <td className="px-5 py-4 font-mono font-bold text-emerald-700">{fmtINR(gross)}</td>
                                     <td className="px-5 py-4 text-slate-500 font-medium text-xs">{s.effectiveFrom ? s.effectiveFrom.slice(0, 10) : "—"}</td>
+                                    <td className="px-5 py-4">
+                                        <button
+                                            type="button"
+                                            onClick={() => startEdit(s)}
+                                            className="px-3 py-1.5 text-xs font-bold rounded-lg border border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100 transition-colors flex items-center gap-1.5"
+                                        >
+                                            <i className="fa-solid fa-pen" /> Edit
+                                        </button>
+                                    </td>
                                 </tr>
                             );
                         })}
@@ -367,16 +429,16 @@ function PayrollResultTable({ title, period, list, loading }) {
                 <table className="w-full text-sm border-collapse whitespace-nowrap min-w-[1000px]">
                     <thead className="bg-slate-50/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold border-b border-slate-200">
                         <tr>
-                            {["Employee", "Basic", "HRA", "TA", "DA", "Special Allow.", "Gross", "PF", "Deductions", "Net pay", "Status"].map(h => (
+                            {["Employee", "Basic", "HRA", "Special Allow.", "Gross", "PF", "Deductions", "Net pay", "Status"].map(h => (
                                 <th key={h} className="px-5 py-4 text-left">{h}</th>
                             ))}
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                         {loading ? (
-                            <tr><td colSpan={11} className="px-5 py-12 text-center text-amber-500 font-bold animate-pulse">Loading…</td></tr>
+                            <tr><td colSpan={9} className="px-5 py-12 text-center text-amber-500 font-bold animate-pulse">Loading…</td></tr>
                         ) : !list || list.length === 0 ? (
-                            <tr><td colSpan={11} className="px-5 py-12 text-center text-slate-400 font-medium">No records found for this period.</td></tr>
+                            <tr><td colSpan={9} className="px-5 py-12 text-center text-slate-400 font-medium">No records found for this period.</td></tr>
                         ) : list.map((d, i) => (
                             <tr key={d.payrollId ?? d.empId ?? i} className="hover:bg-slate-50/60 transition-colors">
                                 <td className="px-5 py-4">
@@ -385,8 +447,6 @@ function PayrollResultTable({ title, period, list, loading }) {
                                 </td>
                                 <td className="px-5 py-4 font-mono">{fmtINR(d.basic)}</td>
                                 <td className="px-5 py-4 font-mono">{fmtINR(d.hra)}</td>
-                                <td className="px-5 py-4 font-mono">{fmtINR(d.ta)}</td>
-                                <td className="px-5 py-4 font-mono">{fmtINR(d.da)}</td>
                                 <td className="px-5 py-4 font-mono">{fmtINR(d.specialAllow ?? d.specialAllowance)}</td>
                                 <td className="px-5 py-4 font-mono font-semibold text-slate-800">{fmtINR(d.grossEarning ?? d.grossSalary ?? d.grossPay ?? d.totalGross)}</td>
                                 <td className="px-5 py-4 font-mono">{fmtINR(d.pfDeduction ?? d.pfAmount ?? d.pfEmployee)}</td>
@@ -859,41 +919,54 @@ function DeductionsTab({ deductions, onRefresh }) {
 }
 
 // ── 4. Payroll Details Tab ───────────────────────────────────────────────
-function exportSalarySheet(details, month, year, companyName) {
-    const title = `${(companyName || "COMPANY NAME").toUpperCase()}`;
-    const subtitle = `SALARY SHEET FOR THE MONTH ${MONTHS[(month ?? 1) - 1].toUpperCase()}, ${year}`;
 
-    const headers = [
+// Same formulas as the client's Excel sheet (row by row)
+function computeSheetRow(d) {
+    const totalDays = Number(d.workingDays ?? 30);
+    const presentDays = Number(d.presentDays ?? totalDays);
+    const ratio = totalDays > 0 ? presentDays / totalDays : 0;
+
+    const J = Number(d.epfBasic ?? d.basic ?? 0);   // EPF BASIC (monthly)
+    const K = Number(d.basic ?? 0);                  // BASIC SALARY (monthly)
+    const L = Number(d.hra ?? 0);                    // HRA (monthly)
+    const M = Number(d.specialAllow ?? 0);           // OTHER ALLOWANCE (monthly)
+    const N = r2(K + L + M);                         // TOTAL SALARY (monthly)
+
+    const O = r2(J * ratio);                         // EARNING EPF BASIC (prorated)
+    const P = r2(K * ratio);                         // EARNING BASIC
+    const Q = r2(L * ratio);                         // EARNING HRA
+    const R = r2(M * ratio);                         // EARNING OTHER ALLOWANCE
+    const S = r2(P + Q + R);                         // GROSS SALARY
+
+    const T = r2(O * PF_RATE);                       // EPF 12%
+    const esiOn = K > 0 && K <= ESIC_WAGE_LIMIT;     // Abhishek (Basic 27,500) => 0
+    const U = esiOn ? r2(P * ESIC_EMP_RATE) : 0;     // ESI @0.75%
+    const V = r2(T + U);                             // TOTAL DEDUCTION
+    const W = r2(S - V);                             // NET PAY
+
+    const X = r2(O * PF_RATE);                       // ER SHARE @12%
+    const Y = esiOn ? r2(P * ESIC_ER_RATE) : 0;      // ER SHARE ESIC @3.25%
+    const Z = r2(X + Y);                             // TOTAL (employer)
+
+    return { totalDays, presentDays, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z };
+}
+
+function exportSalarySheet(details, month, year, companyName) {
+    const SHEET_HEADERS = [
         "S NO.", "ESIC NO.", "UAN NO.", "NAME OF EMPLOYEES", "FATHER NAME/ HUSBAND NAME",
         "CATEGORY", "DESIGNATION", "TOTAL DAYS", "NO OF PRESENT DAYS",
         "EPF BASIC", "BASIC SALARY", "HRA", "OTHER ALLOWANCE", "TOTAL SALARY",
         "EARNING EPF BASIC", "EARNING BASIC", "EARNING HRA", "EARNING OTHER ALLOWANCE",
-        "GROSS SALARY", "EPF 12%", "ESI @0.75%", "TOTAL DEDUCTION", "NET PAY", "SIGNATURE",
+        "GROSS SALARY", "EPF 12%", "ESI @0.75%", "TOTAL DEDUCTION", "NET PAY",
+        "ER SHARE@12%", "ER SHARE ESIC @3.25%", "TOTAL",
     ];
-    const colCount = headers.length;
+    const colCount = SHEET_HEADERS.length;
+
+    const title = (companyName || "MS AKS SOLARY SYSTEMS PRIVATE LIMITED").toUpperCase();
+    const subtitle = `SALARY SHEET FOR THE MONTH OF ${MONTHS[(month ?? 1) - 1].toUpperCase()}, ${year}`;
 
     const rows = details.map((d, i) => {
-        const totalDays = Number(d.workingDays ?? 0);
-        const presentDays = Number(d.presentDays ?? 0);
-        const ratio = presentDays > 0 ? totalDays / presentDays : 1;
-
-        const earnEpfBasic = Number(d.epfBasic ?? 0);
-        const earnBasic = Number(d.basic ?? 0);
-        const earnHra = Number(d.hra ?? 0);
-        const earnOther = Number(d.ta ?? 0) + Number(d.da ?? 0) + Number(d.specialAllow ?? 0);
-        const grossSalary = d.grossEarning != null ? Number(d.grossEarning) : (earnEpfBasic ? earnBasic + earnHra + earnOther : earnBasic + earnHra + earnOther);
-
-        const epfBasic = earnEpfBasic * ratio;
-        const basicSalary = earnBasic * ratio;
-        const hra = earnHra * ratio;
-        const otherAllow = earnOther * ratio;
-        const totalSalary = basicSalary + hra + otherAllow;
-
-        const epf12 = Number(d.pfDeduction ?? 0);
-        const esi = Number(d.esicDeduction ?? 0);
-        const totalDeduction = Number(d.totalDeduction ?? 0);
-        const netPay = Number(d.netSalary ?? 0);
-
+        const c = computeSheetRow(d);
         return [
             i + 1,
             d.esicNo || "",
@@ -902,27 +975,27 @@ function exportSalarySheet(details, month, year, companyName) {
             d.fatherHusbandName || "",
             d.category || "",
             d.desigName || "",
-            totalDays,
-            presentDays,
-            round2(epfBasic), round2(basicSalary), round2(hra), round2(otherAllow), round2(totalSalary),
-            round2(earnEpfBasic), round2(earnBasic), round2(earnHra), round2(earnOther),
-            round2(grossSalary), round2(epf12), round2(esi), round2(totalDeduction), round2(netPay),
-            "",
+            c.totalDays,
+            c.presentDays,
+            c.J, c.K, c.L, c.M, c.N,
+            c.O, c.P, c.Q, c.R, c.S,
+            c.T, c.U, c.V, c.W,
+            c.X, c.Y, c.Z,
         ];
     });
 
+    // Totals for all money columns (index 9 to 25)
     const totalsRow = [
         "", "", "", "", "", "", "TOTAL", "", "",
-        ...[9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].map(colIdx =>
-            round2(rows.reduce((s, r) => s + (Number(r[colIdx]) || 0), 0))
+        ...Array.from({ length: 17 }, (_, k) =>
+            r2(rows.reduce((s, r) => s + (Number(r[9 + k]) || 0), 0))
         ),
-        "",
     ];
 
     const aoa = [
         [title, ...Array(colCount - 1).fill("")],
         [subtitle, ...Array(colCount - 1).fill("")],
-        headers,
+        SHEET_HEADERS,
         ...rows,
         totalsRow,
     ];
@@ -937,7 +1010,8 @@ function exportSalarySheet(details, month, year, companyName) {
         { wch: 12 }, { wch: 26 }, { wch: 8 }, { wch: 10 },
         { wch: 11 }, { wch: 12 }, { wch: 9 }, { wch: 13 }, { wch: 12 },
         { wch: 14 }, { wch: 13 }, { wch: 11 }, { wch: 16 },
-        { wch: 12 }, { wch: 10 }, { wch: 11 }, { wch: 13 }, { wch: 12 }, { wch: 10 },
+        { wch: 12 }, { wch: 10 }, { wch: 11 }, { wch: 13 }, { wch: 12 },
+        { wch: 12 }, { wch: 14 }, { wch: 12 },
     ];
 
     const wb = XLSX.utils.book_new();
@@ -1052,14 +1126,14 @@ function DetailsTab() {
                     <table className="w-full text-sm border-collapse whitespace-nowrap min-w-[1100px]">
                         <thead className="bg-slate-50/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold border-b border-slate-200">
                             <tr>
-                                {["Employee", "Basic", "HRA", "TA", "DA", "Special Allow.", "Gross", "PF", "Deductions", "Net Pay", "Status", "Payslip"].map(h => (
+                                {["Employee", "Basic", "HRA", "Special Allow.", "Gross", "PF", "Deductions", "Net Pay", "Status", "Payslip"].map(h => (
                                     <th key={h} className="px-5 py-4 text-left">{h}</th>
                                 ))}
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                             {details.length === 0 ? (
-                                <tr><td colSpan={12} className="px-5 py-12 text-center text-slate-400 font-medium">No payroll records for selected period.</td></tr>
+                                <tr><td colSpan={10} className="px-5 py-12 text-center text-slate-400 font-medium">No payroll records for selected period.</td></tr>
                             ) : details.map((d, i) => (
                                 <tr key={d.detailId ?? d.payrollId ?? i} className="hover:bg-slate-50/60 transition-colors">
                                     <td className="px-5 py-4">
@@ -1070,8 +1144,6 @@ function DetailsTab() {
                                     </td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(d.basic)}</td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(d.hra)}</td>
-                                    <td className="px-5 py-4 font-mono">{fmtINR(d.ta)}</td>
-                                    <td className="px-5 py-4 font-mono">{fmtINR(d.da)}</td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(d.specialAllow ?? d.specialAllowance)}</td>
                                     <td className="px-5 py-4 font-mono font-semibold text-slate-800">{fmtINR(d.grossEarning ?? d.grossSalary)}</td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(d.pfDeduction ?? d.pfAmount ?? d.pfEmployee)}</td>
@@ -1466,6 +1538,16 @@ export default function PayrollManagement() {
         }
     };
 
+    // Salary list refresh without full-page spinner (keeps the form state stable)
+    const refreshSalaries = async () => {
+        try {
+            const res = await adminService.getAllEmployeeSalaries();
+            if (res.Success || res.success) setStructures(res.Data || res.data || []);
+        } catch (err) {
+            console.error("Failed to refresh salaries:", err);
+        }
+    };
+
     return (
         <div className="space-y-5 pb-10 font-sans relative z-0">
 
@@ -1513,7 +1595,7 @@ export default function PayrollManagement() {
                         </div>
                     ) : (
                         <>
-                            {activeTab === "salary" && <SalaryTab structures={structures} />}
+                            {activeTab === "salary" && <SalaryTab structures={structures} onRefresh={refreshSalaries} />}
                             {activeTab === "payroll" && <PayrollTab months={months} onRefresh={loadAll} />}
                             {activeTab === "deductions" && <DeductionsTab deductions={deductions} onRefresh={loadAll} />}
                             {activeTab === "loans" && <LoansTab />}

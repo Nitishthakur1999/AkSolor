@@ -286,7 +286,7 @@ export default function LeaveRequests() {
         update();
         window.addEventListener("resize", update);
         return () => window.removeEventListener("resize", update);
-    }, [currentItems.length, loading, activeTab, statusFilter]);
+    }, [currentItems.length, loading, activeTab, statusFilter, forwardPickerId, approvePickerId, selectedLeaveTypeId]);
 
     const syncScroll = (from, to) => {
         if (from.current && to.current && to.current.scrollLeft !== from.current.scrollLeft) {
@@ -421,7 +421,7 @@ export default function LeaveRequests() {
                             </p>
                         </div>
                     ) : (
-                        <table className="w-full text-left border-collapse whitespace-nowrap min-w-[1250px]">
+                        <table className="w-full text-left border-collapse whitespace-nowrap min-w-[1100px]">
                             <thead>
                                 <tr className="bg-slate-50/80 border-b border-slate-200">
                                     <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-widest text-slate-500">Employee</th>
@@ -431,20 +431,17 @@ export default function LeaveRequests() {
                                     <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-widest text-slate-500">Duration</th>
                                     <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-widest text-slate-500">Reason</th>
                                     <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-widest text-slate-500">Status</th>
-                                    <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-widest text-slate-500 text-center">Actions</th>
+                                    <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-widest text-slate-800 text-center min-w-[260px] sticky right-0 bg-slate-50 z-10 shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.08)]">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 text-sm">
                                 {currentItems.map((req) => {
                                     const short = isShort(req);
-                                    // API me punch fields hon to wahi; purani API (fields nahi) ho to from/to time fallback
                                     const hasPunchFields = "punchOutTime" in req || "punchInTime" in req;
                                     const outVal = hasPunchFields ? req.punchOutTime : req.fromTime;
                                     const inVal = hasPunchFields ? req.punchInTime : req.toTime;
                                     const hasOut = !!outVal;
                                     const hasIn = !!inVal;
-                                    // Short leave: jab tak employee Punch Out + Punch In nahi karta, HR action nahi le sakta.
-                                    // (SP sirf punched-in rows bhejta hai, ye sirf safety net hai)
                                     const awaitingOut =
                                         short && hasPunchFields && !(hasOut && hasIn) && req.status === "Pending";
                                     return (
@@ -507,7 +504,7 @@ export default function LeaveRequests() {
                                                                     ) : null;
                                                                 })()}
                                                             </>
-                                                        )}  
+                                                        )}
                                                         {req.relieverStatus === "Rejected" && req.relieverRemarks && (
                                                             <div className="text-[10px] text-rose-500 mt-1 max-w-[160px] truncate" title={req.relieverRemarks}>
                                                                 {req.relieverRemarks}
@@ -570,7 +567,7 @@ export default function LeaveRequests() {
                                                     </div>
                                                 )}
                                             </td>
-                                            <td className="px-6 py-4 align-middle text-center">
+                                            <td className="px-6 py-4 align-middle text-center min-w-[260px] sticky right-0 bg-white group-hover:bg-slate-50 z-10 shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.08)]">
                                                 {activeTab === "hr" && req.status === "Pending" ? (
                                                     awaitingOut ? (
                                                         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 italic">
@@ -607,12 +604,11 @@ export default function LeaveRequests() {
                                                                 </button>
                                                             </div>
                                                         ) : forwardPickerId === req.leaveId ? (
-                                                            // Forward se pehle leave type select karna zaroori
-                                                            <div className="flex items-center justify-center gap-2">
+                                                            <div className="flex flex-col items-center gap-2 min-w-[240px]">
                                                                 <select
                                                                     value={selectedLeaveTypeId}
                                                                     onChange={(e) => setSelectedLeaveTypeId(e.target.value)}
-                                                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-700 bg-white focus:outline-none focus:border-amber-400"
+                                                                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-700 bg-white focus:outline-none focus:border-amber-400"
                                                                 >
                                                                     <option value="" disabled>-- Select type --</option>
                                                                     {leaveTypes.map((t) => (
@@ -621,28 +617,30 @@ export default function LeaveRequests() {
                                                                         </option>
                                                                     ))}
                                                                 </select>
-                                                                <span className="text-[11px] font-bold text-slate-500">to:</span>
-                                                                <button
-                                                                    disabled={!selectedLeaveTypeId || actioningId === req.leaveId}
-                                                                    onClick={() => handleLeaveAction(req.leaveId, "Forwarded", "CMD", selectedLeaveTypeId)}
-                                                                    className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200/50 text-[11px] font-bold uppercase tracking-wider text-sky-700 hover:bg-sky-100 disabled:opacity-40 transition-colors"
-                                                                >
-                                                                    CMD
-                                                                </button>
-                                                                <button
-                                                                    disabled={!selectedLeaveTypeId || actioningId === req.leaveId}
-                                                                    onClick={() => handleLeaveAction(req.leaveId, "Forwarded", "Director", selectedLeaveTypeId)}
-                                                                    className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200/50 text-[11px] font-bold uppercase tracking-wider text-sky-700 hover:bg-sky-100 disabled:opacity-40 transition-colors"
-                                                                >
-                                                                    Director
-                                                                </button>
-                                                                <button
-                                                                    disabled={actioningId === req.leaveId}
-                                                                    onClick={() => { setForwardPickerId(null); setSelectedLeaveTypeId(""); }}
-                                                                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500 hover:bg-slate-200 disabled:opacity-40 transition-colors"
-                                                                >
-                                                                    Cancel
-                                                                </button>
+                                                                <div className="flex items-center justify-center gap-2">
+                                                                    <span className="text-[11px] font-bold text-slate-500">Forward to:</span>
+                                                                    <button
+                                                                        disabled={!selectedLeaveTypeId || actioningId === req.leaveId}
+                                                                        onClick={() => handleLeaveAction(req.leaveId, "Forwarded", "CMD", selectedLeaveTypeId)}
+                                                                        className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200/50 text-[11px] font-bold uppercase tracking-wider text-sky-700 hover:bg-sky-100 disabled:opacity-40 transition-colors"
+                                                                    >
+                                                                        CMD
+                                                                    </button>
+                                                                    <button
+                                                                        disabled={!selectedLeaveTypeId || actioningId === req.leaveId}
+                                                                        onClick={() => handleLeaveAction(req.leaveId, "Forwarded", "Director", selectedLeaveTypeId)}
+                                                                        className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200/50 text-[11px] font-bold uppercase tracking-wider text-sky-700 hover:bg-sky-100 disabled:opacity-40 transition-colors"
+                                                                    >
+                                                                        Director
+                                                                    </button>
+                                                                    <button
+                                                                        disabled={actioningId === req.leaveId}
+                                                                        onClick={() => { setForwardPickerId(null); setSelectedLeaveTypeId(""); }}
+                                                                        className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500 hover:bg-slate-200 disabled:opacity-40 transition-colors"
+                                                                    >
+                                                                        Cancel
+                                                                    </button>
+                                                                </div>
                                                             </div>
                                                         ) : (
                                                             <div className="flex items-center justify-center gap-2">
