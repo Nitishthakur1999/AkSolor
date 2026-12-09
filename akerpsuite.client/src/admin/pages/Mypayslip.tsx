@@ -8,9 +8,38 @@ const MONTHS = [
 const currentYear = new Date().getFullYear();
 const currentMonth = new Date().getMonth() + 1;
 
-const fmtINR = (n: any) =>
-    n == null ? "₹0" : "₹" + Number(n).toLocaleString("en-IN");
+// ─── Payroll maths: EXACTLY same as the client's Excel salary sheet ────────
+// Excel columns used on payslip:
+//   EARNING BASIC (P), EARNING HRA (Q), EARNING OTHER ALLOWANCE (R), GROSS (S)
+//   EPF 12% (T), ESI @0.75% (U), TOTAL DEDUCTION (V), NET PAY (W)
+const PF_RATE = 0.12;            // EPF 12% on EARNING EPF BASIC
+const ESIC_EMP_RATE = 0.0075;    // ESI 0.75% on EARNING BASIC
+const ESIC_WAGE_LIMIT = 21000;   // ESI only when monthly Basic <= 21000
 
+// No rounding on purpose: Excel keeps full decimals and only displays rounded.
+function computeSheetRow(d: any) {
+    const totalDays = Number(d.workingDays ?? 30);
+    const presentDays = Number(d.presentDays ?? totalDays);
+    const ratio = totalDays > 0 ? presentDays / totalDays : 0;
+    const J = Number(d.epfBasic ?? d.basic ?? 0);   // EPF BASIC
+    const K = Number(d.basic ?? 0);                  // BASIC
+    const L = Number(d.hra ?? 0);                    // HRA
+    const M = Number(d.specialAllow ?? 0);           // OTHER ALLOWANCE
+    const O = J * ratio, P = K * ratio, Q = L * ratio, R = M * ratio;
+    const S = P + Q + R;                             // GROSS
+    const T = O * PF_RATE;                           // EPF 12%
+    const esiOn = K > 0 && K <= ESIC_WAGE_LIMIT;
+    const U = esiOn ? P * ESIC_EMP_RATE : 0;         // ESI 0.75%
+    const V = T + U;                                 // TOTAL DEDUCTION
+    const W = S - V;                                 // NET PAY
+    return { totalDays, presentDays, O, P, Q, R, S, T, U, V, W };
+}
+
+// Whole rupees, like the Excel number format "0"
+const fmtINR = (n: any) =>
+    n == null ? "₹0" : "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
+
+// Loans tab etc. keep showing exact amounts
 const fmtDate = (d: any) => (d ? String(d).slice(0, 10) : "-");
 
 // Common Input/Label Styles
@@ -102,34 +131,30 @@ export default function EmployeeDashboard() {
 
     const handlePrint = () => window.print();
 
-    // --- PAYSLIP CALCULATION LOGIC ---
+    // --- PAYSLIP CALCULATION LOGIC (only what the Excel sheet has) ---
     const isPayslip = activeTab === "payslip" && data;
-    const earnings = isPayslip
+    const sheet = isPayslip ? computeSheetRow(data) : null;
+
+    // Earnings: Basic + HRA + Other allowance (pro-rated by present days)
+    const earnings = sheet
         ? [
-            { label: "Basic salary", amount: data.basic },
-            { label: "HRA", amount: data.hra },
-            { label: "TA", amount: data.ta },
-            { label: "Special allowance", amount: data.specialAllow },
-            
+            { label: "Basic salary", amount: sheet.P },
+            { label: "HRA", amount: sheet.Q },
+            { label: "Other allowance", amount: sheet.R },
         ].filter((e) => e.amount > 0)
         : [];
 
-    const deductions = isPayslip
+    // Deductions: ONLY EPF 12% and ESI 0.75% (TDS / PT / absent / late / loan / penalty / TA NOT shown)
+    const deductions = sheet
         ? [
-            { label: "PF deduction", amount: data.pfDeduction },
-            { label: "ESIC deduction", amount: data.esicDeduction },
-            { label: "TDS", amount: data.tdsDeduction },
-            { label: "Professional tax", amount: data.ptDeduction },
-            { label: "Absent deduction", amount: data.absentDeduction },
-            { label: "Late mark deduction", amount: data.lateDeduction },
-            { label: "Loan deduction", amount: data.loanDeduction },
-            { label: "Penalty deduction", amount: data.penaltyDeduction },
+            { label: "EPF (12%)", amount: sheet.T },
+            { label: "ESI (0.75%)", amount: sheet.U },
         ].filter((d) => d.amount > 0)
         : [];
 
-    const totalEarnings = data?.grossEarning ?? earnings.reduce((s, e) => s + (e.amount ?? 0), 0);
-    const totalDeductions = data?.totalDeduction ?? deductions.reduce((s, d) => s + (d.amount ?? 0), 0);
-    const netPay = data ? data.netSalary ?? totalEarnings - totalDeductions : 0;
+    const totalEarnings = sheet ? sheet.S : 0;
+    const totalDeductions = sheet ? sheet.V : 0;
+    const netPay = sheet ? sheet.W : 0;
 
     const TAB_CONFIG = [
         { key: "payslip", label: "Payslips", icon: "fa-solid fa-file-invoice-dollar" },
@@ -141,15 +166,48 @@ export default function EmployeeDashboard() {
     return (
         <div className="space-y-6 font-sans relative z-0 pb-10">
             {/* Print Styles */}
-            <style>{`
-                @media print {
-                    body * { visibility: hidden; }
-                    #payslip-print-area, #payslip-print-area * { visibility: visible; }
-                    #payslip-print-area { position: absolute; left: 0; top: 0; width: 100%; }
-                    .print\\:hidden { display: none !important; }
-                    @page { margin: 15mm; }
-                }
-            `}</style>
+                   <style>{`
+                    @media print {
+                        @page { size: A4; margin: 10mm; }
+
+                        * {
+                            -webkit-print-color-adjust: exact;
+                            print-color-adjust: exact;
+                        }
+
+                        /* payslip ke upar ke saare parents: clipping / fixed height hatao */
+                        html, body, *:has(#payslip-print-area) {
+                            height: auto !important;
+                            min-height: 0 !important;
+                            max-height: none !important;
+                            overflow: visible !important;
+                            position: static !important;
+                            transform: none !important;
+                            padding: 0 !important;
+                            margin: 0 !important;
+                            border: none !important;
+                            box-shadow: none !important;
+                            background: #fff !important;
+                        }
+
+                        /* sidebar, header, filters, tabs sab hide (jo payslip ka parent/child nahi) */
+                        body *:not(#payslip-print-area):not(#payslip-print-area *):not(:has(#payslip-print-area)) {
+                            display: none !important;
+                        }
+
+                        #payslip-print-area {
+                            position: static !important;
+                            width: 100% !important;
+                        }
+
+                        /* cards beech se na tootein */
+                        #payslip-print-area .grid > div { break-inside: avoid; }
+
+                        .print\\:hidden { display: none !important; }
+                    }
+                `}
+        
+             </style>
 
             {/* ── Premium Header Section ── */}
             <div className="bg-[#0b2532] rounded-[24px] px-6 py-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-6 shadow-sm relative overflow-hidden print:hidden">
@@ -271,8 +329,14 @@ export default function EmployeeDashboard() {
                     )}
 
                     {/* --- PAYSLIP VIEW --- */}
-                    {!loading && !error && activeTab === "payslip" && data && (
-                        <div id="payslip-print-area" className="animate-in fade-in duration-300">
+                    {!loading && !error && activeTab === "payslip" && data && sheet && (
+                       <div id="payslip-print-area" className="animate-in fade-in duration-300">
+                        {/* Company letterhead */}
+                        <img
+                            src="/aksletterhead.png"
+                            alt="AKS Solar Systems Private Limited"
+                            className="w-full block rounded-t-[20px] print:rounded-none"
+                        />
                             <div className="border border-slate-200 rounded-[20px] p-6 sm:p-10 bg-white shadow-sm print:shadow-none print:border-none">
                                 {/* Payslip Header */}
                                 <div className="flex flex-col sm:flex-row justify-between items-start border-b border-slate-100 pb-6 mb-6">
@@ -284,6 +348,9 @@ export default function EmployeeDashboard() {
                                             <p className="text-base font-bold text-slate-800">{data.fullName}</p>
                                             <p className="text-sm font-medium text-slate-500">Emp Code: <span className="font-mono text-slate-700 font-bold">{data.empCode}</span></p>
                                             <p className="text-sm font-medium text-slate-500">{data.deptName} • {data.desigName}</p>
+                                            {data.uanNo && (
+                                                <p className="text-sm font-medium text-slate-500">UAN: <span className="font-mono text-slate-700 font-bold">{data.uanNo}</span></p>
+                                            )}
                                         </div>
                                     </div>
                                     <div className="mt-4 sm:mt-0 flex flex-col items-end">
@@ -291,9 +358,8 @@ export default function EmployeeDashboard() {
                                             {data.payrollStatus || "Processed"}
                                         </span>
                                         <div className="mt-4 text-right text-xs text-slate-500 space-y-1">
-                                            <p>Working Days: <span className="font-bold text-slate-700">{data.workingDays}</span></p>
-                                            <p>Present: <span className="font-bold text-emerald-600">{data.presentDays}</span></p>
-                                            <p>Absent: <span className="font-bold text-rose-600">{data.absentDays}</span></p>
+                                            <p>Total Days: <span className="font-bold text-slate-700">{sheet.totalDays}</span></p>
+                                            <p>Present Days: <span className="font-bold text-emerald-600">{sheet.presentDays}</span></p>
                                         </div>
                                     </div>
                                 </div>
@@ -314,7 +380,7 @@ export default function EmployeeDashboard() {
                                                 </li>
                                             ))}
                                             <li className="flex justify-between items-center border-t border-slate-100 pt-3 mt-3">
-                                                <span className="font-bold text-slate-800">Gross Earning</span>
+                                                <span className="font-bold text-slate-800">Gross Salary</span>
                                                 <span className="font-mono font-black text-emerald-600 text-base">{fmtINR(totalEarnings)}</span>
                                             </li>
                                         </ul>
@@ -344,7 +410,7 @@ export default function EmployeeDashboard() {
                                 {/* Net Pay Footer */}
                                 <div className="mt-8 pt-6 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-4 bg-slate-50/50 p-6 rounded-xl">
                                     <div>
-                                        <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Net Payable Amount</p>
+                                        <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Net Pay</p>
                                         {(data.bankName || data.accountNo) ? (
                                             <p className="text-xs font-medium text-slate-500">
                                                 To be credited to: <span className="font-bold text-slate-700">{data.bankName}</span> (A/C: <span className="font-mono">{data.accountNo}</span>)

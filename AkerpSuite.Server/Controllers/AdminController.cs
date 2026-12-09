@@ -1061,6 +1061,18 @@ namespace AkerpSuite.Server.Controllers
             var data = await _service.GetAllEmployeeSalariesAsync();
             return Ok(new { Success = true, Data = data });
         }
+
+        // DELETE api/payroll/salary/{salId}
+        [HttpDelete("salary/{salId}")]
+        [RequirePermission("Payroll", "Manage")]
+        public async Task<IActionResult> DeleteSalary(int salId)
+        {
+            var result = await _service.DeleteEmployeeSalaryAsync(salId);
+            if (!result)
+                return NotFound(new { Success = false, Message = "Salary record not found" });
+
+            return Ok(new { Success = true, Message = "Salary structure deleted successfully" });
+        }
         #endregion
 
         #region Employee Loans / Advances (CRUD + Approval + Closure)

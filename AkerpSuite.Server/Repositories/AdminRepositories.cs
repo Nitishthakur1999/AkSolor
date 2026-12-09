@@ -1424,6 +1424,20 @@ namespace AkerpSuite.Server.Repositories
                 "sp_employee_salary_getall",
                 commandType: CommandType.StoredProcedure);
         }
+
+        public async Task<bool> DeleteEmployeeSalaryAsync(int salId)
+        {
+            using var connection = _context.CreateConnection();
+            var parameters = new DynamicParameters();
+            parameters.Add("p_sal_id", salId);
+
+            var rows = await connection.ExecuteScalarAsync<int>(
+                "sp_employee_salary_delete", parameters,
+                commandType: CommandType.StoredProcedure);
+
+            return rows > 0;
+        }
+
         #endregion
 
         #region Employee Loans

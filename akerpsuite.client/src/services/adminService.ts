@@ -216,6 +216,8 @@ export const adminService = {
     actionDeduction: (payload?: any) => apiCall(`${API_BASE}/deductions/action`, "PATCH", payload),
     getDeductions: (status: any = "") => apiCall(`${API_BASE}/deductions${status ? `?status=${status}` : ''}`),
     getAllEmployeeSalaries: () => apiCall(`${API_BASE}/salary/all`),
+    deleteEmployeeSalary: (salId?: any) => apiCall(`${API_BASE}/salary/${salId}`, "DELETE"),
+
 
     // 12. Employee Loans / Advances
     createLoan: (payload?: any) => apiCall(`${API_BASE}/loans`, "POST", payload),

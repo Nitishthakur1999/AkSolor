@@ -148,6 +148,7 @@ namespace AkerpSuite.Server.Repositories
         // Salary Structures Master
         Task<IEnumerable<SalaryStructureResponseDto>> GetSalaryStructuresAsync();
         Task<IEnumerable<EmployeeSalaryListResponseDto>> GetAllEmployeeSalariesAsync();
+        Task<bool> DeleteEmployeeSalaryAsync(int salId);
 
         #endregion
 

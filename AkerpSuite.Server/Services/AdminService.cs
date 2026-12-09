@@ -808,29 +808,6 @@ namespace AkerpSuite.Server.Services
 
         // Leave Requests
 
-        //public async Task<LeaveRequestResponseDto> CreateLeaveRequestAsync(LeaveRequestDto request)
-        //{
-        //    if (request.FromDate.Date > request.ToDate.Date)
-        //        throw new InvalidOperationException("From date cannot be after To date.");
-
-        //    if (request.FromDate.Date < DateTime.Today)
-        //        throw new InvalidOperationException("Cannot apply leave for past dates.");
-
-        //    if (request.TotalDays <= 0)
-        //        throw new InvalidOperationException("Total days must be greater than 0.");
-
-        //    if (string.IsNullOrWhiteSpace(request.Reason))
-        //        throw new InvalidOperationException("Reason is required.");
-
-        //    var result = await _repository.CreateLeaveRequestAsync(request);
-
-        //    // SP returns -1 or -2 for balance errors
-        //    if (result.LeaveId < 0)
-        //        throw new InvalidOperationException(result.ErrorMessage ?? "Failed to submit leave request.");
-
-        //    return result;
-        //}
-
         public async Task<LeaveRequestResponseDto> CreateLeaveRequestAsync(LeaveRequestDto request)
         {
             if (request.FromDate.Date > request.ToDate.Date)
@@ -1101,6 +1078,8 @@ namespace AkerpSuite.Server.Services
             => await _repository.GetSalaryStructuresAsync();
         public async Task<IEnumerable<EmployeeSalaryListResponseDto>> GetAllEmployeeSalariesAsync()
           => await _repository.GetAllEmployeeSalariesAsync();
+        public async Task<bool> DeleteEmployeeSalaryAsync(int salId)
+          => await _repository.DeleteEmployeeSalaryAsync(salId);
 
         #endregion
 

@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo, useRef } from "react";
 import { adminService } from "@/services/adminService";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import * as XLSX from "xlsx";
 
 // ─── Constants ─────────────────────────────────────────────────────────────
@@ -17,10 +17,61 @@ const PF_RATE = 0.12;            // EPF 12% (employee) and 12% (employer share) 
 const ESIC_EMP_RATE = 0.0075;    // ESIC employee 0.75% on Basic
 const ESIC_ER_RATE = 0.0325;     // ESIC employer 3.25% on Basic
 const ESIC_WAGE_LIMIT = 21000;   // ESIC not applicable when Basic is above this
-const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const r2 = (n: any) => Math.round((Number(n) || 0) * 100) / 100;
+
+// ─── Payroll maths: EXACTLY same as the client's Excel salary sheet ────────
+// No rounding on purpose: Excel keeps full decimals and only displays rounded.
+function computeSheetRow(d: any) {
+    const totalDays = Number(d.workingDays ?? 30);
+    const presentDays = Number(d.presentDays ?? totalDays);
+    const ratio = totalDays > 0 ? presentDays / totalDays : 0;
+
+    const J = Number(d.epfBasic ?? d.basic ?? 0);   // EPF BASIC (monthly)
+    const K = Number(d.basic ?? 0);                  // BASIC SALARY (monthly)
+    const L = Number(d.hra ?? 0);                    // HRA (monthly)
+    const M = Number(d.specialAllow ?? 0);           // OTHER ALLOWANCE (monthly)
+    const N = K + L + M;                             // TOTAL SALARY (monthly)
+
+    const O = J * ratio;                             // EARNING EPF BASIC (prorated)
+    const P = K * ratio;                             // EARNING BASIC
+    const Q = L * ratio;                             // EARNING HRA
+    const R = M * ratio;                             // EARNING OTHER ALLOWANCE
+    const S = P + Q + R;                             // GROSS SALARY
+
+    const T = O * PF_RATE;                           // EPF 12%
+    const esiOn = K > 0 && K <= ESIC_WAGE_LIMIT;     // ESI only if monthly Basic <= 21000
+    const U = esiOn ? P * ESIC_EMP_RATE : 0;         // ESI @0.75%
+    const V = T + U;                                 // TOTAL DEDUCTION
+    const W = S - V;                                 // NET PAY
+
+    const X = O * PF_RATE;                           // ER SHARE @12%
+    const Y = esiOn ? P * ESIC_ER_RATE : 0;          // ER SHARE ESIC @3.25%
+    const Z = X + Y;                                 // TOTAL (employer)
+
+    return { totalDays, presentDays, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z };
+}
+
+// Replaces backend gross/PF/ESI/deduction/net with the Excel-sheet values.
+// ONLY EPF + ESI are deducted (same as Excel). TDS / PT / late / loan / penalty /
+// absent are NOT used: absence is already covered by Present/Total days.
+function applySheetCalc(d: any) {
+    if (!d) return d;
+    const c = computeSheetRow(d);
+    return {
+        ...d,
+        grossEarning: c.S, grossSalary: c.S,
+        pfDeduction: c.T, esicDeduction: c.U,
+        tdsDeduction: 0, ptDeduction: 0, absentDeduction: 0,
+        lateDeduction: 0, loanDeduction: 0, penaltyDeduction: 0,
+        totalDeduction: c.V, netSalary: c.W,
+    };
+}
+
+// Whole rupees, like the Excel number format "0"
+const fmtRupee = (n: any) => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
 
 // Auto-calculates the monthly statutory amounts from Basic / EPF Basic
-function calcStatutory(basic, epfBasic) {
+function calcStatutory(basic: any, epfBasic: any) {
     const b = parseFloat(basic) || 0;
     const e = epfBasic !== "" && epfBasic != null ? (parseFloat(epfBasic) || 0) : b;
     const pf = r2(e * PF_RATE);
@@ -35,7 +86,7 @@ function calcStatutory(basic, epfBasic) {
 
 // Monthly CTC = monthly Gross (Basic + HRA + Other) + Employer EPF 12% + Employer ESIC 3.25%
 // Overtime is never part of this.
-function calcMonthlyCtc(d) {
+function calcMonthlyCtc(d: any) {
     const basic = Number(d.basic ?? 0);
     const hra = Number(d.hra ?? 0);
     const other = Number(d.specialAllow ?? 0);
@@ -48,11 +99,14 @@ function calcMonthlyCtc(d) {
 
 // Logged-in user helpers
 const getLoggedInUser = () => JSON.parse(localStorage.getItem("user") || "{}");
-const isHrOrAdmin = (u) => /admin|hr/i.test(`${u?.role ?? ""} ${u?.roleName ?? ""}`);
-const getMyEmpId = (u) => u?.empId ?? u?.EmpId ?? u?.employeeId ?? null;
+// HR / Admin / CMD / Director see everyone
+const isHrOrAdmin = (u: any) => /admin|hr|cmd|director/i.test(`${u?.role ?? ""} ${u?.roleName ?? ""}`);
+// Only these roles see the Delete button (backend also checks Payroll → Delete permission)
+const canDeleteSalary = (u: any) => /cmd|director|social media/i.test(`${u?.role ?? ""} ${u?.roleName ?? ""}`);
+const getMyEmpId = (u: any) => u?.empId ?? u?.EmpId ?? u?.employeeId ?? null;
 
 // HR/Admin see everyone. Other users see only their own salary row.
-const canSeePayrollRow = (d) => {
+const canSeePayrollRow = (d: any) => {
     const u = getLoggedInUser();
     if (isHrOrAdmin(u)) return true;
     const myId = getMyEmpId(u);
@@ -68,22 +122,22 @@ const DEDUCTION_TYPES = [
     { value: "Fine", label: "Fine" },
     { value: "Disciplinary", label: "Disciplinary Deduction" },
     { value: "AdvanceAdjustment", label: "Advance Salary Adjustment" },
-    { value: "LateAttendance", label: "Late Attendance" },
     { value: "Other", label: "Other" },
 ];
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-const fmtINR = (n) =>
-    n == null ? "—" : "₹" + Number(n).toLocaleString("en-IN");
+const fmtINR = (n: any) =>
+    n == null ? "—" : fmtRupee(n);
 
-const deductionTypeLabel = (code) =>
+const deductionTypeLabel = (code: any) =>
     DEDUCTION_TYPES.find(t => t.value === code)?.label ?? code ?? "—";
 
-function Badge({ status }) {
-    const map = {
+function Badge({ status }: any) {
+    const map: Record<string, string> = {
         Generated: "bg-amber-50 text-amber-700 border-amber-200/50",
         Draft: "bg-amber-50 text-amber-700 border-amber-200/50",
         Processing: "bg-slate-100 text-slate-500 border-slate-200",
+        Processed: "bg-blue-50 text-blue-700 border-blue-200/50",
         Finalized: "bg-blue-50 text-blue-700 border-blue-200/50",
         Paid: "bg-emerald-50 text-emerald-700 border-emerald-200/50",
         Pending: "bg-amber-50 text-amber-700 border-amber-200/50",
@@ -101,7 +155,7 @@ function Badge({ status }) {
     );
 }
 
-function Field({ label, children }) {
+function Field({ label, children }: any) {
     return (
         <div className="flex flex-col gap-1.5">
             <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wide ml-1">{label}</label>
@@ -112,7 +166,7 @@ function Field({ label, children }) {
 
 const inputClass = "w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 bg-slate-50 focus:bg-white transition-all shadow-sm";
 
-function Input({ ...props }) {
+function Input({ ...props }: any) {
     return (
         <input
             {...props}
@@ -121,7 +175,7 @@ function Input({ ...props }) {
     );
 }
 
-function MonthYearPicker({ month, year, onChange }) {
+function MonthYearPicker({ month, year, onChange }: any) {
     return (
         <>
             <Field label="Month *">
@@ -136,7 +190,7 @@ function MonthYearPicker({ month, year, onChange }) {
             <Field label="Year *">
                 <Input
                     type="number" value={year} style={{ width: 110 }}
-                    onChange={e => onChange(month, parseInt(e.target.value))}
+                    onChange={(e: any) => onChange(month, parseInt(e.target.value))}
                 />
             </Field>
         </>
@@ -144,20 +198,20 @@ function MonthYearPicker({ month, year, onChange }) {
 }
 
 function EmployeePicker({ label = "Employee *", value, onChange, required = true, placeholder = "Search by name or ID...", width = "100%", disabled = false, initialName = "" }: any) {
-    const [employees, setEmployees] = useState([]);
+    const [employees, setEmployees] = useState<any[]>([]);
     const [search, setSearch] = useState("");
     const [showDropdown, setShowDropdown] = useState(false);
     const [selectedName, setSelectedName] = useState("");
-    const ref = useRef(null);
+    const ref = useRef<any>(null);
 
     useEffect(() => {
-        adminService.getEmployees().then(res => {
+        adminService.getEmployees().then((res: any) => {
             if (res.Success || res.success) setEmployees(res.Data || res.data || []);
-        }).catch(err => console.error("Failed to load employees:", err));
+        }).catch((err: any) => console.error("Failed to load employees:", err));
     }, []);
 
     useEffect(() => {
-        const handleClickOutside = (e) => {
+        const handleClickOutside = (e: any) => {
             if (ref.current && !ref.current.contains(e.target)) setShowDropdown(false);
         };
         document.addEventListener("mousedown", handleClickOutside);
@@ -181,7 +235,7 @@ function EmployeePicker({ label = "Employee *", value, onChange, required = true
         })
         : employees;
 
-    const handleSelect = (emp) => {
+    const handleSelect = (emp: any) => {
         onChange(emp.empId);
         setSelectedName(`${emp.firstName} ${emp.lastName} (${emp.empCode || `#${emp.empId}`})`);
         setSearch("");
@@ -229,25 +283,29 @@ function EmployeePicker({ label = "Employee *", value, onChange, required = true
 }
 
 // ── 1. Salary Structure Tab ───────────────────────────────────────────────
-function SalaryTab({ structures, onRefresh }) {
+function SalaryTab({ structures, onRefresh }: any) {
     const [showForm, setShowForm] = useState(false);
     const [search, setSearch] = useState("");
     const [saving, setSaving] = useState(false);
     const [editingName, setEditingName] = useState("");   // non-empty => edit mode
+    const [deletingId, setDeletingId] = useState<any>(null);
+
+    // Only CMD / Director / Sr. Manager (HR & Social Media) see the Delete button
+    const canDelete = canDeleteSalary(getLoggedInUser());
 
     const emptyForm = {
         empId: "", structureId: "1",
         basic: "", epfBasic: "", hra: "", specialAllow: "",
         pfEmployee: "", pfEmployer: "", esicEmployee: "0", esicEmployer: "0",
-        tds: "0", professionalTax: "200",
+        tds: "0", professionalTax: "0",
         effectiveFrom: todayISO, createdBy: "1"
     };
-    const [form, setForm] = useState(emptyForm);
+    const [form, setForm] = useState<any>(emptyForm);
 
     // Basic / EPF Basic change => PF & ESIC amounts are recalculated automatically (still editable afterwards)
-    const set = (k) => (e) => {
+    const set = (k: string) => (e: any) => {
         const v = e.target.value;
-        setForm(f => {
+        setForm((f: any) => {
             const next = { ...f, [k]: v };
             if (k === "basic" || k === "epfBasic") Object.assign(next, calcStatutory(next.basic, next.epfBasic));
             return next;
@@ -256,9 +314,9 @@ function SalaryTab({ structures, onRefresh }) {
 
     const closeForm = () => { setShowForm(false); setEditingName(""); setForm(emptyForm); };
 
-    const startEdit = (s) => {
+    const startEdit = (s: any) => {
         const auto = calcStatutory(s.basic, s.epfBasic ?? "");
-        const val = (x, fallback = "") => (x == null ? fallback : String(x));
+        const val = (x: any, fallback = "") => (x == null ? fallback : String(x));
         setForm({
             empId: s.empId,
             structureId: val(s.structureId, "1"),
@@ -271,7 +329,7 @@ function SalaryTab({ structures, onRefresh }) {
             esicEmployee: val(s.esicEmployee, auto.esicEmployee),
             esicEmployer: val(s.esicEmployer, auto.esicEmployer),
             tds: val(s.tds, "0"),
-            professionalTax: val(s.professionalTax, "200"),
+            professionalTax: val(s.professionalTax, "0"),
             effectiveFrom: todayISO,
             createdBy: "1",
         });
@@ -283,13 +341,13 @@ function SalaryTab({ structures, onRefresh }) {
     const filtered = useMemo(() => {
         if (!search.trim()) return structures;
         const q = search.toLowerCase();
-        return structures.filter(s =>
+        return structures.filter((s: any) =>
             `${s.firstName ?? ""} ${s.lastName ?? ""}`.toLowerCase().includes(q) ||
             String(s.empId ?? "").includes(q)
         );
     }, [structures, search]);
 
-    const handleSave = async (e) => {
+    const handleSave = async (e: any) => {
         e.preventDefault();
         if (!form.empId || !form.basic || !form.effectiveFrom) {
             alert("Employee, Basic salary and Effective From date are required.");
@@ -328,6 +386,33 @@ function SalaryTab({ structures, onRefresh }) {
             setSaving(false);
         }
     };
+        const handleDelete = async (s: any) => {
+            const name = `${s.firstName ?? ""} ${s.lastName ?? ""}`.trim() || `#${s.empId}`;
+
+            if (!window.confirm(
+                `Are you sure you want to delete the salary structure assigned to ${name}?\n\n` +
+                `This employee will not be included in future payroll processing until a new salary structure is assigned.\n\n` +
+                `This action cannot be undone.`
+            )) return;
+
+            setDeletingId(s.salId);
+
+            try {
+                const res = await adminService.deleteEmployeeSalary(s.salId);
+
+                if (res.Success || res.success) {
+                    await onRefresh();
+                } else {
+                    alert(res.Message || res.message || "Failed to delete salary structure.");
+                }
+            } catch (err: any) {
+                console.error(err);
+                alert(err?.message || "Failed to delete salary structure.");
+            } finally {
+                setDeletingId(null);
+            }
+        };
+
 
     const fields = [
         { label: "Basic (₹) *", key: "basic", type: "number", ph: "80000" },
@@ -338,8 +423,8 @@ function SalaryTab({ structures, onRefresh }) {
         { label: "PF Employer (₹)", key: "pfEmployer", type: "number", ph: "9600" },
         { label: "ESIC Employee (₹)", key: "esicEmployee", type: "number", ph: "0" },
         { label: "ESIC Employer (₹)", key: "esicEmployer", type: "number", ph: "0" },
-        { label: "TDS (₹)", key: "tds", type: "number", ph: "5000" },
-        { label: "Professional Tax (₹)", key: "professionalTax", type: "number", ph: "200" },
+        { label: "TDS (₹)", key: "tds", type: "number", ph: "0" },
+        { label: "Professional Tax (₹)", key: "professionalTax", type: "number", ph: "0" },
     ];
 
     return (
@@ -369,7 +454,7 @@ function SalaryTab({ structures, onRefresh }) {
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
                         <EmployeePicker
                             value={form.empId}
-                            onChange={(id) => setForm(f => ({ ...f, empId: id }))}
+                            onChange={(id: any) => setForm((f: any) => ({ ...f, empId: id }))}
                             disabled={!!editingName}
                             initialName={editingName}
                         />
@@ -400,17 +485,19 @@ function SalaryTab({ structures, onRefresh }) {
                 <table className="w-full text-sm border-collapse whitespace-nowrap min-w-[1000px]">
                     <thead className="bg-slate-50/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold border-b border-slate-200">
                         <tr>
-                            {["Employee", "Basic", "EPF Basic", "HRA", "Special Allow.", "Monthly Gross", "Monthly CTC", "Effective From", "Action"].map(h => (
+                            {["Employee", "Basic", "EPF Basic", "HRA", "Special Allow.", "Monthly Gross", "PF (12%)", "ESI (0.75%)", "Net Salary", "Monthly CTC", "Effective From", "Action"].map(h => (
                                 <th key={h} className="px-5 py-4 text-left">{h}</th>
                             ))}
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                         {filtered.length === 0 ? (
-                            <tr><td colSpan={9} className="px-5 py-12 text-center text-slate-400 font-medium">No salary records found.</td></tr>
-                        ) : filtered.map((s, i) => {
-                            const gross = r2((s.basic ?? 0) + (s.hra ?? 0) + (s.specialAllow ?? 0));
+                            <tr><td colSpan={12} className="px-5 py-12 text-center text-slate-400 font-medium">No salary records found.</td></tr>
+                        ) : filtered.map((s: any, i: number) => {
+                            const gross = r2((Number(s.basic) || 0) + (Number(s.hra) || 0) + (Number(s.specialAllow) || 0));
                             const ctc = calcMonthlyCtc(s);
+                            // full-month (30/30) values, same formulas as the Excel sheet
+                            const sh = computeSheetRow({ ...s, workingDays: 30, presentDays: 30 });
                             return (
                                 <tr key={s.salId ?? i} className="hover:bg-slate-50/60 transition-colors">
                                     <td className="px-5 py-4">
@@ -424,16 +511,31 @@ function SalaryTab({ structures, onRefresh }) {
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.hra)}</td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.specialAllow)}</td>
                                     <td className="px-5 py-4 font-mono font-semibold text-slate-800">{fmtINR(gross)}</td>
-                                    <td className="px-5 py-4 font-mono font-bold text-emerald-700">{fmtINR(ctc)}</td>
+                                    <td className="px-5 py-4 font-mono text-rose-500">{fmtINR(sh.T)}</td>
+                                    <td className="px-5 py-4 font-mono text-rose-500">{fmtINR(sh.U)}</td>
+                                    <td className="px-5 py-4 font-mono font-bold text-emerald-700">{fmtINR(sh.W)}</td>
+                                    <td className="px-5 py-4 font-mono font-bold text-slate-700">{fmtINR(ctc)}</td>
                                     <td className="px-5 py-4 text-slate-500 font-medium text-xs">{s.effectiveFrom ? s.effectiveFrom.slice(0, 10) : "—"}</td>
                                     <td className="px-5 py-4">
-                                        <button
-                                            type="button"
-                                            onClick={() => startEdit(s)}
-                                            className="px-3 py-1.5 text-xs font-bold rounded-lg border border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100 transition-colors flex items-center gap-1.5"
-                                        >
-                                            <i className="fa-solid fa-pen" /> Edit
-                                        </button>
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => startEdit(s)}
+                                                className="px-3 py-1.5 text-xs font-bold rounded-lg border border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100 transition-colors flex items-center gap-1.5"
+                                            >
+                                                <i className="fa-solid fa-pen" /> Edit
+                                            </button>
+                                            {canDelete && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDelete(s)}
+                                                    disabled={deletingId === s.salId}
+                                                    className="px-3 py-1.5 text-xs font-bold rounded-lg border border-rose-200 text-rose-700 bg-rose-50 hover:bg-rose-100 disabled:opacity-60 transition-colors flex items-center gap-1.5"
+                                                >
+                                                    <i className="fa-solid fa-trash" /> {deletingId === s.salId ? "Deleting…" : "Delete"}
+                                                </button>
+                                            )}
+                                        </div>
                                     </td>
                                 </tr>
                             );
@@ -445,12 +547,12 @@ function SalaryTab({ structures, onRefresh }) {
     );
 }
 
-function PayrollResultTable({ title, period, list, loading }) {
+function PayrollResultTable({ title, period, list, loading }: any) {
     if (!period) return null;
 
     const rows = (list ?? [])
         .filter(canSeePayrollRow)
-        .map(d => {
+        .map((d: any) => {
             const c = computeSheetRow(d);
             return {
                 ...d,
@@ -482,8 +584,8 @@ function PayrollResultTable({ title, period, list, loading }) {
                             <tr><td colSpan={10} className="px-5 py-12 text-center text-amber-500 font-bold animate-pulse">Loading…</td></tr>
                         ) : rows.length === 0 ? (
                             <tr><td colSpan={10} className="px-5 py-12 text-center text-slate-400 font-medium">No records found for this period.</td></tr>
-                        ) : rows.map((d, i) => (
-                            <tr key={d.payrollId ?? d.empId ?? i} className="hover:bg-slate-50/60 transition-colors">
+                        ) : rows.map((d: any, i: number) => (
+                            <tr key={d.detailId ?? d.empId ?? i} className="hover:bg-slate-50/60 transition-colors">
                                 <td className="px-5 py-4">
                                     <div className="font-bold text-slate-900">{d.empName ?? `${d.firstName ?? ""} ${d.lastName ?? ""}`.trim()}</div>
                                     <div className="text-xs font-mono font-bold text-amber-600 mt-0.5">#{d.empId}</div>
@@ -507,8 +609,8 @@ function PayrollResultTable({ title, period, list, loading }) {
 }
 
 // ── 2. Payroll Processing Tab ─────────────────────────────────────────────
-function PayrollTab({ months, onRefresh }) {
-    const [genForm, setGenForm] = useState({ month: currentMonth, year: currentYear, empId: "", createdBy: "1" });
+function PayrollTab({ months, onRefresh }: any) {
+    const [genForm, setGenForm] = useState<any>({ month: currentMonth, year: currentYear, empId: "", createdBy: "1" });
     const [genForAll, setGenForAll] = useState(true);
     const [finForm, setFinForm] = useState({ month: currentMonth, year: currentYear });
     const [paidForm, setPaidForm] = useState({ month: currentMonth, year: currentYear });
@@ -517,19 +619,19 @@ function PayrollTab({ months, onRefresh }) {
     const [showPaid, setShowPaid] = useState(false);
     const [loading, setLoading] = useState("");
 
-    const [generatedList, setGeneratedList] = useState(null);
-    const [generatedPeriod, setGeneratedPeriod] = useState(null);
+    const [generatedList, setGeneratedList] = useState<any>(null);
+    const [generatedPeriod, setGeneratedPeriod] = useState<any>(null);
     const [loadingGeneratedList, setLoadingGeneratedList] = useState(false);
 
-    const [paidList, setPaidList] = useState(null);
-    const [paidPeriod, setPaidPeriod] = useState(null);
+    const [paidList, setPaidList] = useState<any>(null);
+    const [paidPeriod, setPaidPeriod] = useState<any>(null);
     const [loadingPaidList, setLoadingPaidList] = useState(false);
 
-    const [historyList, setHistoryList] = useState(null);
-    const [historyPeriod, setHistoryPeriod] = useState(null);
+    const [historyList, setHistoryList] = useState<any>(null);
+    const [historyPeriod, setHistoryPeriod] = useState<any>(null);
     const [loadingHistoryList, setLoadingHistoryList] = useState(false);
 
-    const fetchPayrollList = async (month, year) => {
+    const fetchPayrollList = async (month: number, year: number) => {
         try {
             const res = await adminService.getPayrollDetails(month, year);
             if (res.Success || res.success) return res.Data || res.data || [];
@@ -542,18 +644,18 @@ function PayrollTab({ months, onRefresh }) {
 
     const stats = useMemo(() => ({
         total: months.length,
-        generated: months.filter(m => m.status === "Draft").length,
-        finalized: months.filter(m => m.status === "Finalized").length,
-        paid: months.filter(m => m.status === "Paid").length,
+        generated: months.filter((m: any) => m.status === "Draft").length,
+        finalized: months.filter((m: any) => m.status === "Finalized").length,
+        paid: months.filter((m: any) => m.status === "Paid").length,
     }), [months]);
 
-    const act = async (label, fn) => {
+    const act = async (label: string, fn: () => Promise<any>) => {
         setLoading(label);
         try {
             const res = await fn();
             if (res.Success || res.success) { alert(res.Message ?? `${label} successful!`); onRefresh(); return true; }
             else { alert(res.Message || `${label} failed.`); return false; }
-        } catch (err) { console.error(err); alert("Network error. Check console."); return false; }
+        } catch (err: any) { console.error(err); alert(err?.message || "Network error. Check console."); return false; }
         finally { setLoading(""); }
     };
 
@@ -600,7 +702,7 @@ function PayrollTab({ months, onRefresh }) {
 
     const hide = () => { setShowGen(false); setShowFin(false); setShowPaid(false); };
 
-    const viewHistoryDetails = async (m) => {
+    const viewHistoryDetails = async (m: any) => {
         setHistoryPeriod({ month: m.month, year: m.year });
         setLoadingHistoryList(true);
         const list = await fetchPayrollList(m.month, m.year);
@@ -663,7 +765,7 @@ function PayrollTab({ months, onRefresh }) {
                             checked={genForAll}
                             onChange={e => {
                                 setGenForAll(e.target.checked);
-                                if (e.target.checked) setGenForm(f => ({ ...f, empId: "" }));
+                                if (e.target.checked) setGenForm((f: any) => ({ ...f, empId: "" }));
                             }}
                             className="w-4 h-4 text-amber-600 focus:ring-amber-500 rounded cursor-pointer"
                         />
@@ -672,19 +774,19 @@ function PayrollTab({ months, onRefresh }) {
 
                     <div className="flex flex-wrap gap-4 items-end pt-2">
                         <MonthYearPicker month={genForm.month} year={genForm.year}
-                            onChange={(m, y) => setGenForm(f => ({ ...f, month: m, year: y }))} />
+                            onChange={(m: number, y: number) => setGenForm((f: any) => ({ ...f, month: m, year: y }))} />
                         <EmployeePicker
                             label="Employee (optional)"
                             required={false}
                             disabled={genForAll}
                             placeholder={genForAll ? "All employees selected" : "Search by name or ID..."}
                             value={genForm.empId}
-                            onChange={(id) => setGenForm(f => ({ ...f, empId: id }))}
+                            onChange={(id: any) => setGenForm((f: any) => ({ ...f, empId: id }))}
                             width={240}
                         />
                         <Field label="Created By (User ID) *">
                             <Input type="number" placeholder="e.g. 1" value={genForm.createdBy}
-                                onChange={e => setGenForm(f => ({ ...f, createdBy: e.target.value }))}
+                                onChange={(e: any) => setGenForm((f: any) => ({ ...f, createdBy: e.target.value }))}
                                 style={{ width: 130 }} />
                         </Field>
                         <div className="flex gap-2 self-end">
@@ -711,7 +813,7 @@ function PayrollTab({ months, onRefresh }) {
                     <p className="text-sm font-bold text-slate-800">Finalize Payroll Configuration</p>
                     <div className="flex flex-wrap gap-4 items-end">
                         <MonthYearPicker month={finForm.month} year={finForm.year}
-                            onChange={(m, y) => setFinForm(f => ({ ...f, month: m, year: y }))} />
+                            onChange={(m: number, y: number) => setFinForm(f => ({ ...f, month: m, year: y }))} />
                         <div className="flex gap-2 self-end">
                             <button disabled={loading === "Finalize"} onClick={doFinalize}
                                 className="px-6 py-2.5 bg-blue-600 text-white text-sm font-bold rounded-xl hover:bg-blue-700 disabled:opacity-60 transition-all">
@@ -729,7 +831,7 @@ function PayrollTab({ months, onRefresh }) {
                     <p className="text-sm font-bold text-slate-800">Mark Payroll as Paid Configuration</p>
                     <div className="flex flex-wrap gap-4 items-end">
                         <MonthYearPicker month={paidForm.month} year={paidForm.year}
-                            onChange={(m, y) => setPaidForm(f => ({ ...f, month: m, year: y }))} />
+                            onChange={(m: number, y: number) => setPaidForm(f => ({ ...f, month: m, year: y }))} />
                         <div className="flex gap-2 self-end">
                             <button disabled={loading === "MarkPaid"} onClick={doMarkPaid}
                                 className="px-6 py-2.5 bg-emerald-600 text-white text-sm font-bold rounded-xl hover:bg-emerald-700 disabled:opacity-60 transition-all">
@@ -763,7 +865,7 @@ function PayrollTab({ months, onRefresh }) {
                         <tbody className="divide-y divide-slate-100">
                             {months.length === 0 ? (
                                 <tr><td colSpan={6} className="px-5 py-12 text-center text-slate-400 font-medium">No payroll months found.</td></tr>
-                            ) : months.map((m, i) => (
+                            ) : months.map((m: any, i: number) => (
                                 <tr key={m.payrollId ?? i} className="hover:bg-slate-50/60 transition-colors">
                                     <td className="px-5 py-4 font-bold text-slate-900">
                                         {MONTHS[(m.month ?? 1) - 1]} {m.year}
@@ -800,25 +902,27 @@ function PayrollTab({ months, onRefresh }) {
 }
 
 // ── 3. Deductions Tab ────────────────────────────────────────────────----
-function DeductionsTab({ deductions, onRefresh }) {
+// NOTE: payroll now follows the Excel sheet (only EPF + ESI are deducted),
+// so approved penalties here do NOT reduce the net salary.
+function DeductionsTab({ deductions, onRefresh }: any) {
     const emptyForm = {
         empId: "", month: currentMonth, year: currentYear,
         deductionType: "", amount: "", reason: "",
         entryDate: todayISO, createdBy: "1"
     };
-    const [form, setForm] = useState(emptyForm);
+    const [form, setForm] = useState<any>(emptyForm);
     const [statusFilter, setStatusFilter] = useState("");
     const [saving, setSaving] = useState(false);
     const [actLoading, setActLoading] = useState("");
 
-    const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
+    const set = (k: string) => (e: any) => setForm((f: any) => ({ ...f, [k]: e.target.value }));
 
     const filtered = useMemo(() => {
         if (!statusFilter) return deductions;
-        return deductions.filter(d => (d.status ?? "").toLowerCase() === statusFilter.toLowerCase());
+        return deductions.filter((d: any) => (d.status ?? "").toLowerCase() === statusFilter.toLowerCase());
     }, [deductions, statusFilter]);
 
-    const handleAdd = async (e) => {
+    const handleAdd = async (e: any) => {
         e.preventDefault();
         if (!form.empId || !form.deductionType || !form.amount || !form.reason) {
             alert("Employee, Deduction Type, Amount and Reason are required.");
@@ -843,11 +947,11 @@ function DeductionsTab({ deductions, onRefresh }) {
             } else {
                 alert(res.Message || "Failed to add deduction.");
             }
-        } catch (err) { console.error(err); alert("Network error."); }
+        } catch (err: any) { console.error(err); alert(err?.message || "Network error."); }
         finally { setSaving(false); }
     };
 
-    const handleAction = async (deductionId, status, remarks = "") => {
+    const handleAction = async (deductionId: any, status: string, remarks = "") => {
         setActLoading(deductionId + status);
         try {
             const res = await adminService.actionDeduction({
@@ -869,7 +973,7 @@ function DeductionsTab({ deductions, onRefresh }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
                     <EmployeePicker
                         value={form.empId}
-                        onChange={(id) => setForm(f => ({ ...f, empId: id }))}
+                        onChange={(id: any) => setForm((f: any) => ({ ...f, empId: id }))}
                     />
                     <Field label="Deduction Type *">
                         <select value={form.deductionType} onChange={set("deductionType")} required
@@ -888,7 +992,7 @@ function DeductionsTab({ deductions, onRefresh }) {
                         <Input type="date" value={form.entryDate} onChange={set("entryDate")} required />
                     </Field>
                     <MonthYearPicker month={form.month} year={form.year}
-                        onChange={(m, y) => setForm(f => ({ ...f, month: m, year: y }))} />
+                        onChange={(m: number, y: number) => setForm((f: any) => ({ ...f, month: m, year: y }))} />
                 </div>
                 <div className="flex justify-end pt-3 border-t border-slate-200/60">
                     <button type="submit" disabled={saving}
@@ -920,7 +1024,7 @@ function DeductionsTab({ deductions, onRefresh }) {
                     <tbody className="divide-y divide-slate-100">
                         {filtered.length === 0 ? (
                             <tr><td colSpan={7} className="px-5 py-12 text-center text-slate-400 font-medium">No deductions found.</td></tr>
-                        ) : filtered.map((d, i) => (
+                        ) : filtered.map((d: any, i: number) => (
                             <tr key={d.deductionId ?? i} className="hover:bg-slate-50/60 transition-colors">
                                 <td className="px-5 py-4">
                                     <div className="font-bold text-slate-900">{d.empName ?? `EMP-${d.empId}`}</div>
@@ -963,39 +1067,7 @@ function DeductionsTab({ deductions, onRefresh }) {
 }
 
 // ── 4. Payroll Details Tab ───────────────────────────────────────────────
-
-// Same formulas as the client's Excel sheet (row by row)
-function computeSheetRow(d) {
-    const totalDays = Number(d.workingDays ?? 30);
-    const presentDays = Number(d.presentDays ?? totalDays);
-    const ratio = totalDays > 0 ? presentDays / totalDays : 0;
-
-    const J = Number(d.epfBasic ?? d.basic ?? 0);   // EPF BASIC (monthly)
-    const K = Number(d.basic ?? 0);                  // BASIC SALARY (monthly)
-    const L = Number(d.hra ?? 0);                    // HRA (monthly)
-    const M = Number(d.specialAllow ?? 0);           // OTHER ALLOWANCE (monthly)
-    const N = r2(K + L + M);                         // TOTAL SALARY (monthly)
-
-    const O = r2(J * ratio);                         // EARNING EPF BASIC (prorated)
-    const P = r2(K * ratio);                         // EARNING BASIC
-    const Q = r2(L * ratio);                         // EARNING HRA
-    const R = r2(M * ratio);                         // EARNING OTHER ALLOWANCE
-    const S = r2(P + Q + R);                         // GROSS SALARY
-
-    const T = r2(O * PF_RATE);                       // EPF 12%
-    const esiOn = K > 0 && K <= ESIC_WAGE_LIMIT;     // Abhishek (Basic 27,500) => 0
-    const U = esiOn ? r2(P * ESIC_EMP_RATE) : 0;     // ESI @0.75%
-    const V = r2(T + U);                             // TOTAL DEDUCTION
-    const W = r2(S - V);                             // NET PAY
-
-    const X = r2(O * PF_RATE);                       // ER SHARE @12%
-    const Y = esiOn ? r2(P * ESIC_ER_RATE) : 0;      // ER SHARE ESIC @3.25%
-    const Z = r2(X + Y);                             // TOTAL (employer)
-
-    return { totalDays, presentDays, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z };
-}
-
-function exportSalarySheet(details, month, year, companyName) {
+function exportSalarySheet(details: any[], month: number, year: number, companyName: string) {
     const SHEET_HEADERS = [
         "S NO.", "ESIC NO.", "UAN NO.", "NAME OF EMPLOYEES", "FATHER NAME/ HUSBAND NAME",
         "CATEGORY", "DESIGNATION", "TOTAL DAYS", "NO OF PRESENT DAYS",
@@ -1009,7 +1081,7 @@ function exportSalarySheet(details, month, year, companyName) {
     const title = (companyName || "MS AKS SOLARY SYSTEMS PRIVATE LIMITED").toUpperCase();
     const subtitle = `SALARY SHEET FOR THE MONTH OF ${MONTHS[(month ?? 1) - 1].toUpperCase()}, ${year}`;
 
-    const rows = details.map((d, i) => {
+    const rows = details.map((d: any, i: number) => {
         const c = computeSheetRow(d);
         return [
             i + 1,
@@ -1032,7 +1104,7 @@ function exportSalarySheet(details, month, year, companyName) {
     const totalsRow = [
         "", "", "", "", "", "", "TOTAL", "", "",
         ...Array.from({ length: 17 }, (_, k) =>
-            r2(rows.reduce((s, r) => s + (Number(r[9 + k]) || 0), 0))
+            r2(rows.reduce((s: number, r: any[]) => s + (Number(r[9 + k]) || 0), 0))
         ),
     ];
 
@@ -1063,14 +1135,12 @@ function exportSalarySheet(details, month, year, companyName) {
     XLSX.writeFile(wb, `Salary_Sheet-${MONTHS[(month ?? 1) - 1]}_${year}.xlsx`);
 }
 
-const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-
 function DetailsTab() {
     const [month, setMonth] = useState(currentMonth);
     const [year, setYear] = useState(currentYear);
-    const [empId, setEmpId] = useState("");
+    const [empId, setEmpId] = useState<any>("");
 
-    const [details, setDetails] = useState([]);
+    const [details, setDetails] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
     const [loaded, setLoaded] = useState(false);
     const [companyName, setCompanyName] = useState("");
@@ -1091,7 +1161,7 @@ function DetailsTab() {
                 empId ? parseInt(empId) : undefined
             );
             if (res.Success || res.success) {
-                setDetails(res.Data || res.data || []);
+                setDetails((res.Data || res.data || []).map(applySheetCalc));
                 setLoaded(true);
             } else {
                 alert(res.Message || "Failed to load details.");
@@ -1111,14 +1181,14 @@ function DetailsTab() {
                     <MonthYearPicker
                         month={month}
                         year={year}
-                        onChange={(m, y) => { setMonth(m); setYear(y); }}
+                        onChange={(m: number, y: number) => { setMonth(m); setYear(y); }}
                     />
                     <EmployeePicker
                         label="Employee (optional)"
                         required={false}
                         placeholder="Leave blank for all employees"
                         value={empId}
-                        onChange={(id) => setEmpId(id)}
+                        onChange={(id: any) => setEmpId(id)}
                         width={240}
                     />
                     <button
@@ -1136,7 +1206,7 @@ function DetailsTab() {
                     <Field label="Company Name (For Excel Sheet Header)">
                         <Input
                             type="text" placeholder="e.g. AKS SOLAR SYSTEMS PRIVATE LIMITED"
-                            value={companyName} onChange={e => setCompanyName(e.target.value)}
+                            value={companyName} onChange={(e: any) => setCompanyName(e.target.value)}
                             style={{ width: 340 }}
                         />
                     </Field>
@@ -1178,7 +1248,7 @@ function DetailsTab() {
                         <tbody className="divide-y divide-slate-100">
                             {details.length === 0 ? (
                                 <tr><td colSpan={10} className="px-5 py-12 text-center text-slate-400 font-medium">No payroll records for selected period.</td></tr>
-                            ) : details.map((d, i) => (
+                            ) : details.map((d: any, i: number) => (
                                 <tr key={d.detailId ?? d.payrollId ?? i} className="hover:bg-slate-50/60 transition-colors">
                                     <td className="px-5 py-4">
                                         <div className="font-bold text-slate-900">
@@ -1223,20 +1293,21 @@ function DetailsTab() {
 }
 
 // ── 5. Loans / Advances Tab ──────────────────────────────────────────────
+// NOTE: loan EMI is NOT deducted from salary any more (not in Excel sheet).
 function LoansTab() {
     const emptyForm = {
         empId: "", loanType: "Loan", totalAmount: "", emiAmount: "",
         loanDate: todayISO, remarks: ""
     };
-    const [form, setForm] = useState(emptyForm);
-    const [loans, setLoans] = useState([]);
+    const [form, setForm] = useState<any>(emptyForm);
+    const [loans, setLoans] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [actLoading, setActLoading] = useState("");
     const [statusFilter, setStatusFilter] = useState("");
     const [showForm, setShowForm] = useState(false);
 
-    const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
+    const set = (k: string) => (e: any) => setForm((f: any) => ({ ...f, [k]: e.target.value }));
 
     const loadLoans = async () => {
         setLoading(true);
@@ -1252,7 +1323,7 @@ function LoansTab() {
 
     useEffect(() => { loadLoans(); }, [statusFilter]);
 
-    const handleAdd = async (e) => {
+    const handleAdd = async (e: any) => {
         e.preventDefault();
         if (!form.empId || !form.totalAmount || !form.emiAmount || !form.loanDate) {
             alert("Employee, Total amount, EMI amount and Loan date are required.");
@@ -1276,11 +1347,11 @@ function LoansTab() {
             } else {
                 alert(res.Message || "Failed to create loan request.");
             }
-        } catch (err) { console.error(err); alert("Network error."); }
+        } catch (err: any) { console.error(err); alert(err?.message || "Network error."); }
         finally { setSaving(false); }
     };
 
-    const handleAction = async (loanId, status) => {
+    const handleAction = async (loanId: any, status: string) => {
         setActLoading(loanId + status);
         try {
             const user = JSON.parse(localStorage.getItem("user") || "{}");
@@ -1290,14 +1361,14 @@ function LoansTab() {
             });
             if (res.Success || res.success) loadLoans();
             else alert(res.Message || "Action failed.");
-        } catch (err) {
+        } catch (err: any) {
             console.error(err);
             alert(err.message || "Network/Server error while updating loan status.");
         }
         finally { setActLoading(""); }
     };
 
-    const handleClose = async (loanId) => {
+    const handleClose = async (loanId: any) => {
         if (!window.confirm("Close this loan? This cannot be undone.")) return;
         setActLoading(loanId + "Close");
         try {
@@ -1333,7 +1404,7 @@ function LoansTab() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
                         <EmployeePicker
                             value={form.empId}
-                            onChange={(id) => setForm(f => ({ ...f, empId: id }))}
+                            onChange={(id: any) => setForm((f: any) => ({ ...f, empId: id }))}
                         />
                         <Field label="Type *">
                             <select value={form.loanType} onChange={set("loanType")}
@@ -1378,7 +1449,7 @@ function LoansTab() {
                             <tr><td colSpan={8} className="px-5 py-12 text-center text-amber-500 font-bold animate-pulse">Loading…</td></tr>
                         ) : loans.length === 0 ? (
                             <tr><td colSpan={8} className="px-5 py-12 text-center text-slate-400 font-medium">No loans/advances found.</td></tr>
-                        ) : loans.map((l, i) => (
+                        ) : loans.map((l: any, i: number) => (
                             <tr key={l.loanId ?? i} className="hover:bg-slate-50/60 transition-colors">
                                 <td className="px-5 py-4">
                                     <div className="font-bold text-slate-900">{l.empName ?? `EMP-${l.empId}`}</div>
@@ -1426,9 +1497,10 @@ function LoansTab() {
 }
 
 // ── 6. Late Mark Rule Tab ────────────────────────────────────────────────
+// NOTE: late mark penalty is NOT deducted from salary any more (not in Excel sheet).
 function LateMarkRuleTab() {
-    const [activeRule, setActiveRule] = useState(null);
-    const [history, setHistory] = useState([]);
+    const [activeRule, setActiveRule] = useState<any>(null);
+    const [history, setHistory] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [form, setForm] = useState({ latesCount: "3", penaltyType: "HalfDay" });
@@ -1451,7 +1523,7 @@ function LateMarkRuleTab() {
 
     useEffect(() => { loadData(); }, []);
 
-    const handleSave = async (e) => {
+    const handleSave = async (e: any) => {
         e.preventDefault();
         if (!form.latesCount || parseInt(form.latesCount) <= 0) {
             alert("Lates count must be greater than 0.");
@@ -1469,7 +1541,7 @@ function LateMarkRuleTab() {
             } else {
                 alert(res.Message || "Failed to save rule.");
             }
-        } catch (err) { console.error(err); alert("Network error."); }
+        } catch (err: any) { console.error(err); alert(err?.message || "Network error."); }
         finally { setSaving(false); }
     };
 
@@ -1484,17 +1556,17 @@ function LateMarkRuleTab() {
                         {activeRule.latesCount} late marks → {activeRule.penaltyType === "FullDay" ? "1 full day" : "half day"} deduction
                     </p>
                 ) : (
-                    <p className="text-sm font-bold text-amber-700">No active rule configured. Payroll will default to 3 lates = half day.</p>
+                    <p className="text-sm font-bold text-amber-700">No active rule configured.</p>
                 )}
             </div>
 
             <form onSubmit={handleSave} className="bg-slate-50 border border-slate-200 rounded-2xl p-6 space-y-4 shadow-sm">
                 <p className="text-sm font-bold text-slate-800">Set a New Rule</p>
-                <p className="text-xs text-slate-400 font-medium">Saving a new rule replaces the active one — it will apply from the next payroll run onward.</p>
+                <p className="text-xs text-slate-400 font-medium">Saving a new rule replaces the active one.</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 max-w-lg">
                     <Field label="Late Marks Count *">
                         <Input type="number" min="1" placeholder="e.g. 3" value={form.latesCount}
-                            onChange={e => setForm(f => ({ ...f, latesCount: e.target.value }))} required />
+                            onChange={(e: any) => setForm(f => ({ ...f, latesCount: e.target.value }))} required />
                     </Field>
                     <Field label="Penalty *">
                         <select value={form.penaltyType}
@@ -1527,7 +1599,7 @@ function LateMarkRuleTab() {
                         <tbody className="divide-y divide-slate-100">
                             {history.length === 0 ? (
                                 <tr><td colSpan={4} className="px-5 py-12 text-center text-slate-400 font-medium">No rule history yet.</td></tr>
-                            ) : history.map((r, i) => (
+                            ) : history.map((r: any, i: number) => (
                                 <tr key={r.ruleId ?? i} className="hover:bg-slate-50/60 transition-colors">
                                     <td className="px-5 py-4 font-bold text-slate-900">{r.latesCount}</td>
                                     <td className="px-5 py-4 font-medium text-slate-700">{r.penaltyType === "FullDay" ? "Full Day" : "Half Day"}</td>
@@ -1558,9 +1630,9 @@ const TABS = [
 export default function PayrollManagement() {
     const [activeTab, setActiveTab] = useState("salary");
     const [loading, setLoading] = useState(false);
-    const [structures, setStructures] = useState([]);
-    const [months, setMonths] = useState([]);
-    const [deductions, setDeductions] = useState([]);
+    const [structures, setStructures] = useState<any[]>([]);
+    const [months, setMonths] = useState<any[]>([]);
+    const [deductions, setDeductions] = useState<any[]>([]);
 
     useEffect(() => { loadAll(); }, []);
 

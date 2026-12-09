@@ -9,36 +9,77 @@ const MONTHS = [
 const currentYear = new Date().getFullYear();
 const currentMonth = new Date().getMonth() + 1;
 
-const fmtINR = (n) =>
-    n == null ? "₹0" : "₹" + Number(n).toLocaleString("en-IN");
+
+// ─── Payroll maths: EXACTLY same as the client's Excel salary sheet ────────
+const PF_RATE = 0.12;            // EPF 12% on EARNING EPF BASIC
+const ESIC_EMP_RATE = 0.0075;    // ESI 0.75% on EARNING BASIC (not gross)
+const ESIC_ER_RATE = 0.0325;
+const ESIC_WAGE_LIMIT = 21000;   // ESI only when monthly Basic <= 21000
+
+// No rounding on purpose: Excel keeps full decimals and only displays rounded.
+function computeSheetRow(d: any) {
+    const totalDays = Number(d.workingDays ?? 30);
+    const presentDays = Number(d.presentDays ?? totalDays);
+    const ratio = totalDays > 0 ? presentDays / totalDays : 0;
+    const J = Number(d.epfBasic ?? d.basic ?? 0);
+    const K = Number(d.basic ?? 0);
+    const L = Number(d.hra ?? 0);
+    const M = Number(d.specialAllow ?? 0);
+    const N = K + L + M;
+    const O = J * ratio, P = K * ratio, Q = L * ratio, R = M * ratio;
+    const S = P + Q + R;
+    const T = O * PF_RATE;
+    const esiOn = K > 0 && K <= ESIC_WAGE_LIMIT;
+    const U = esiOn ? P * ESIC_EMP_RATE : 0;
+    const V = T + U;
+    const W = S - V;
+    const X = O * PF_RATE;
+    const Y = esiOn ? P * ESIC_ER_RATE : 0;
+    return { J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z: X + Y };
+}
+
+// Replaces backend gross/PF/ESI/deduction/net with the Excel-sheet values.
+// Only EPF + ESI are deducted (same as Excel). TDS / PT / late / loan / penalty /
+// absent are NOT used: absence is already covered by Present/Total days.
+function applySheetCalc(d: any) {
+    if (!d) return d;
+    const c = computeSheetRow(d);
+    return {
+        ...d,
+        grossEarning: c.S, grossSalary: c.S,
+        pfDeduction: c.T, esicDeduction: c.U,
+        tdsDeduction: 0, ptDeduction: 0, absentDeduction: 0,
+        lateDeduction: 0, loanDeduction: 0, penaltyDeduction: 0,
+        totalDeduction: c.V, netSalary: c.W,
+    };
+}
+
+// Whole rupees, like the Excel number format "0"
+const fmtRupee = (n: any) => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
+
+const fmtINR = (n) => (n == null ? "₹0" : fmtRupee(n));
 
 // ─── Payslip Print View ────────────────────────────────────────────────────
 function PayslipCard({ data, month, year }) {
     const handlePrint = () => window.print();
 
+    // Same numbers as the client's Excel salary sheet (earned / pro-rated amounts)
+    const c = computeSheetRow(data);
     const earnings = [
-        { label: "Basic salary", amount: data.basic },
-        { label: "HRA", amount: data.hra },
-        { label: "TA", amount: data.ta },
-        { label: "DA", amount: data.da },
-        { label: "Special allowance", amount: data.specialAllow },
-        { label: "Overtime", amount: data.overtimeAmount },
+        { label: "Basic salary", amount: c.P },
+        { label: "HRA", amount: c.Q },
+        { label: "Other allowance", amount: c.R },
     ].filter(e => e.amount > 0);
 
+    // Only EPF 12% and ESI 0.75% (as per Excel)
     const deductions = [
-        { label: "PF deduction", amount: data.pfDeduction },
-        { label: "ESIC deduction", amount: data.esicDeduction },
-        { label: "TDS", amount: data.tdsDeduction },
-        { label: "Professional tax", amount: data.ptDeduction },
-        { label: "Absent deduction", amount: data.absentDeduction },
-        { label: "Late mark deduction", amount: data.lateDeduction },
-        { label: "Loan deduction", amount: data.loanDeduction },
-        { label: "Penalty deduction", amount: data.penaltyDeduction },
+        { label: "EPF (12%)", amount: c.T },
+        { label: "ESI (0.75%)", amount: c.U },
     ].filter(d => d.amount > 0);
 
-    const totalEarnings = earnings.reduce((s, e) => s + (e.amount ?? 0), 0);
-    const totalDeductions = deductions.reduce((s, d) => s + (d.amount ?? 0), 0);
-    const netPay = data.netSalary ?? (totalEarnings - totalDeductions);
+    const totalEarnings = c.S;
+    const totalDeductions = c.V;
+    const netPay = c.W;
 
     return (
         <div id="payslip-print-area">
@@ -54,11 +95,14 @@ function PayslipCard({ data, month, year }) {
 
             {/* Payslip document */}
             <div className="border border-slate-200 rounded-[24px] overflow-hidden print:border-none print:rounded-none shadow-sm bg-white">
+                {/* Company banner (file: public/aksletterhead.png) */}
+                <img src="/aksletterhead.png" alt="AKS Solar Systems Private Limited" className="w-full block" />
+
                 {/* Header */}
                 <div className="bg-[#0b2836] text-white px-8 py-6 print:bg-[#0b2836]">
                     <div className="flex justify-between items-start flex-wrap gap-4">
                         <div>
-                            <h1 className="text-2xl font-black tracking-tight">AKS Solar</h1>
+                            <h1 className="text-2xl font-black tracking-tight">Salary Slip</h1>
                             <p className="text-amber-400 text-xs font-medium mt-0.5">Payslip for {MONTHS[month - 1]} {year}</p>
                         </div>
                         <div className="text-right">
@@ -77,9 +121,8 @@ function PayslipCard({ data, month, year }) {
                             { label: "Employee ID", val: data.empCode ?? `#${data.empId}` },
                             { label: "Department", val: data.deptName ?? "—" },
                             { label: "Designation", val: data.desigName ?? "—" },
-                            { label: "Bank account", val: data.accountNo ? `${data.bankName ?? ""} · ${data.accountNo}` : "—" },
-                            { label: "PF / UAN number", val: data.uanNo ?? "—" },
-                            { label: "Working days", val: `${data.workingDays ?? "—"} days` },
+                            { label: "UAN number", val: data.uanNo ?? "—" },
+                            { label: "Total days", val: `${data.workingDays ?? "—"} days` },
                             { label: "Present days", val: `${data.presentDays ?? "—"} days` },
                         ].map(({ label, val }) => (
                             <div key={label}>
@@ -106,7 +149,7 @@ function PayslipCard({ data, month, year }) {
                                     </div>
                                 ))}
                                 <div className="flex justify-between items-center pt-3 border-t border-slate-200 mt-2">
-                                    <span className="text-sm font-bold text-emerald-700">Total earnings</span>
+                                    <span className="text-sm font-bold text-emerald-700">Gross salary</span>
                                     <span className="text-sm font-bold text-emerald-700 font-mono">{fmtINR(totalEarnings)}</span>
                                 </div>
                             </div>
@@ -134,10 +177,37 @@ function PayslipCard({ data, month, year }) {
                         </div>
                     </div>
 
+                    {/* Salary structure (monthly) & employer share — same columns as the Excel sheet */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mt-6">
+                        <div className="bg-slate-50/50 p-5 rounded-2xl border border-slate-100">
+                            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Salary structure (monthly)</p>
+                            {[
+                                ["EPF basic", c.J], ["Basic salary", c.K], ["HRA", c.L],
+                                ["Other allowance", c.M], ["Total salary", c.N], ["Earning EPF basic", c.O],
+                            ].map(([l, v]: any) => (
+                                <div key={l} className="flex justify-between py-1.5 border-b border-slate-100 last:border-0">
+                                    <span className="text-sm font-medium text-slate-600">{l}</span>
+                                    <span className="text-sm font-semibold text-slate-800 font-mono">{fmtINR(v)}</span>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="bg-slate-50/50 p-5 rounded-2xl border border-slate-100">
+                            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Employer share</p>
+                            {[
+                                ["ER share @12% (EPF)", c.X], ["ER share ESIC @3.25%", c.Y], ["Total", c.Z],
+                            ].map(([l, v]: any) => (
+                                <div key={l} className="flex justify-between py-1.5 border-b border-slate-100 last:border-0">
+                                    <span className="text-sm font-medium text-slate-600">{l}</span>
+                                    <span className="text-sm font-semibold text-slate-800 font-mono">{fmtINR(v)}</span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
                     {/* Net Pay */}
                     <div className="mt-6 bg-gradient-to-r from-amber-500/10 via-amber-400/5 to-transparent border border-amber-200/60 rounded-2xl px-6 py-5 flex flex-wrap justify-between items-center gap-4">
                         <div>
-                            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-600">Net salary payable</p>
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-600">Net pay</p>
                             <p className="text-3xl font-black text-slate-900 mt-0.5 font-mono">{fmtINR(netPay)}</p>
                         </div>
                         <div className="text-right">
@@ -273,7 +343,7 @@ export default function PayslipViewer() {
                         try {
                             const res = await adminService.getPayslip(emp.empId, month, year);
                             if (res.Success || res.success) {
-                                return [emp.empId, res.Data || res.data];
+                                return [emp.empId, applySheetCalc(res.Data || res.data)];
                             }
                             return [emp.empId, null];
                         } catch {
@@ -314,7 +384,7 @@ export default function PayslipViewer() {
         try {
             const res = await adminService.getPayslip(emp.empId, month, year);
             if (res.Success || res.success) {
-                const data = res.Data || res.data;
+                const data = applySheetCalc(res.Data || res.data);
                 setPayslipMap(prev => ({ ...prev, [emp.empId]: data }));
                 setActivePayslip(data);
                 setTimeout(() => {
@@ -560,20 +630,41 @@ export default function PayslipViewer() {
 
             <style>{`
                 @media print {
-                    body * {
-                        visibility: hidden;
+                    @page { size: A4; margin: 8mm; }
+
+                    * {
+                        -webkit-print-color-adjust: exact;
+                        print-color-adjust: exact;
                     }
 
-                    #payslip-print-area, #payslip-print-area * {
-                        visibility: visible;
+                    /* payslip ke upar ke saare parents: clipping / fixed height hatao */
+                    html, body, *:has(#payslip-print-area) {
+                        height: auto !important;
+                        min-height: 0 !important;
+                        max-height: none !important;
+                        overflow: visible !important;
+                        position: static !important;
+                        transform: none !important;
+                        padding: 0 !important;
+                        margin: 0 !important;
+                        border: none !important;
+                        box-shadow: none !important;
+                        background: #fff !important;
+                    }
+
+                    /* sidebar, table, header sab hide (jo payslip ka parent/child nahi) */
+                    body *:not(#payslip-print-area):not(#payslip-print-area *):not(:has(#payslip-print-area)) {
+                        display: none !important;
                     }
 
                     #payslip-print-area {
-                        position: absolute;
-                        left: 0;
-                        top: 0;
-                        width: 100%;
+                        position: static !important;
+                        width: 100% !important;
                     }
+
+                    /* cards beech se na tootein */
+                    #payslip-print-area .rounded-2xl,
+                    #payslip-print-area .grid > div { break-inside: avoid; }
 
                     .print\\:hidden { display: none !important; }
                 }

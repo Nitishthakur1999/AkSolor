@@ -7,6 +7,47 @@ const MONTHS = [
     "July", "August", "September", "October", "November", "December"
 ];
 
+
+// ─── Payroll maths: same as the client's Excel salary sheet ────────────────
+const PF_RATE = 0.12;            // EPF 12% on EARNING EPF BASIC
+const ESIC_EMP_RATE = 0.0075;    // ESI 0.75% on EARNING BASIC (not gross)
+const ESIC_ER_RATE = 0.0325;
+const ESIC_WAGE_LIMIT = 21000;   // ESI only when monthly Basic <= 21000
+
+// No rounding on purpose: Excel keeps full decimals and only displays rounded.
+function computeSheetRow(d: any) {
+    const totalDays = Number(d.workingDays ?? 30);
+    const presentDays = Number(d.presentDays ?? totalDays);
+    const ratio = totalDays > 0 ? presentDays / totalDays : 0;
+    const J = Number(d.epfBasic ?? d.basic ?? 0);
+    const K = Number(d.basic ?? 0);
+    const L = Number(d.hra ?? 0);
+    const M = Number(d.specialAllow ?? 0);
+    const O = J * ratio, P = K * ratio, Q = L * ratio, R = M * ratio;
+    const S = P + Q + R;
+    const T = O * PF_RATE;
+    const esiOn = K > 0 && K <= ESIC_WAGE_LIMIT;
+    const U = esiOn ? P * ESIC_EMP_RATE : 0;
+    const V = T + U;
+    const W = S - V;
+    return { O, P, Q, R, S, T, U, V, W, Y: esiOn ? P * ESIC_ER_RATE : 0 };
+}
+
+// Replaces backend gross/PF/ESI/deduction/net with the Excel-sheet values.
+// TDS, PT, late, loan, penalty are still subtracted if present.
+// Absent deduction is skipped: absence is already covered by Present/Total days.
+function applySheetCalc(d: any) {
+    if (!d) return d;
+    const c = computeSheetRow(d);
+    const extra = Number(d.tdsDeduction || 0) + Number(d.ptDeduction || 0) +
+        Number(d.lateDeduction || 0) + Number(d.loanDeduction || 0) + Number(d.penaltyDeduction || 0);
+    return { ...d, grossEarning: c.S, grossSalary: c.S, pfDeduction: c.T, esicDeduction: c.U,
+        absentDeduction: 0, totalDeduction: c.V + extra, netSalary: c.S - c.V - extra };
+}
+
+// Whole rupees, like the Excel number format "0"
+const fmtRupee = (n: any) => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
+
 interface PayrollRow {
     detailId: number;
     payrollId: number;
@@ -70,7 +111,7 @@ export default function SalarySheet() {
             setError(null);
             const res = await adminService.getPayrollDetails(month, year);
             if (res.success || res.Success) {
-                setRows(res.data || res.Data || []);
+                setRows((res.data || res.Data || []).map(applySheetCalc));
             } else {
                 setError(res.message || res.Message || "Salary Sheet data load nahi ho saka.");
             }
@@ -109,12 +150,8 @@ export default function SalarySheet() {
             "S.No": index + 1,
             "Emp Code": item.empCode,
             "Employee Name": `${item.firstName} ${item.lastName}`,
-            "Father/Husband": item.fatherHusbandName || "-",
-            Category: item.category || "-",
             Department: item.deptName || "-",
             Designation: item.desigName || "-",
-            "UAN No": item.uanNo || "-",
-            "ESIC No": item.esicNo || "-",
             "Working Days": item.workingDays,
             "Present Days": item.presentDays,
             "EPF Basic": item.epfBasic,
@@ -300,11 +337,7 @@ export default function SalarySheet() {
                                     <th className="py-4 px-4">#</th>
                                     <th className="py-4 px-4">Emp ID</th>
                                     <th className="py-4 px-4">Employee Name</th>
-                                    <th className="py-4 px-4">Father/Husband</th>
-                                    <th className="py-4 px-4">Category</th>
                                     <th className="py-4 px-4">Department</th>
-                                    <th className="py-4 px-4">UAN</th>
-                                    <th className="py-4 px-4">ESIC</th>
                                     <th className="py-4 px-4">Work/Pres</th>
                                     <th className="py-4 px-4 text-right">EPF Basic</th>
                                     <th className="py-4 px-4 text-right">Basic</th>
@@ -327,11 +360,7 @@ export default function SalarySheet() {
                                         <td className="py-4 px-4 font-bold text-slate-900 whitespace-nowrap">
                                             {item.firstName} {item.lastName}
                                         </td>
-                                        <td className="py-4 px-4 text-slate-500 font-medium">{item.fatherHusbandName || "—"}</td>
-                                        <td className="py-4 px-4 text-slate-500 font-medium">{item.category || "—"}</td>
                                         <td className="py-4 px-4 text-slate-600 font-semibold">{item.deptName}</td>
-                                        <td className="py-4 px-4 text-slate-500 font-mono text-xs">{item.uanNo || "—"}</td>
-                                        <td className="py-4 px-4 text-slate-500 font-mono text-xs">{item.esicNo || "—"}</td>
                                         <td className="py-4 px-4 font-bold text-slate-600">{item.workingDays}/{item.presentDays}</td>
                                         <td className="py-4 px-4 text-right tabular-nums font-mono">{formatCurrency(item.epfBasic)}</td>
                                         <td className="py-4 px-4 text-right tabular-nums font-mono">{formatCurrency(item.basic)}</td>
@@ -355,7 +384,7 @@ export default function SalarySheet() {
                             </tbody>
                             <tfoot className="bg-slate-50/80 border-t-2 border-slate-200 font-bold text-slate-900 text-xs">
                                 <tr>
-                                    <td colSpan={15} className="py-4 px-4 text-right uppercase tracking-wider text-[11px] text-slate-400">
+                                    <td colSpan={11} className="py-4 px-4 text-right uppercase tracking-wider text-[11px] text-slate-400">
                                         Total:
                                     </td>
                                     <td className="py-4 px-4 text-right text-slate-900 font-mono text-sm">{formatCurrency(totals.gross)}</td>
@@ -409,11 +438,7 @@ export default function SalarySheet() {
                             <th className="border border-slate-300 p-1 text-center">#</th>
                             <th className="border border-slate-300 p-1 text-left">Code</th>
                             <th className="border border-slate-300 p-1 text-left">Name</th>
-                            <th className="border border-slate-300 p-1 text-left">Father/Husband</th>
-                            <th className="border border-slate-300 p-1 text-left">Category</th>
                             <th className="border border-slate-300 p-1 text-left">Dept</th>
-                            <th className="border border-slate-300 p-1 text-left">UAN</th>
-                            <th className="border border-slate-300 p-1 text-left">ESIC</th>
                             <th className="border border-slate-300 p-1 text-center">Days</th>
                             <th className="border border-slate-300 p-1 text-right">EPF Basic</th>
                             <th className="border border-slate-300 p-1 text-right">Basic</th>
@@ -435,11 +460,7 @@ export default function SalarySheet() {
                                 <td className="border border-slate-300 p-1 text-center">{index + 1}</td>
                                 <td className="border border-slate-300 p-1 font-semibold">{item.empCode}</td>
                                 <td className="border border-slate-300 p-1 font-medium">{item.firstName} {item.lastName}</td>
-                                <td className="border border-slate-300 p-1">{item.fatherHusbandName || "-"}</td>
-                                <td className="border border-slate-300 p-1">{item.category || "-"}</td>
                                 <td className="border border-slate-300 p-1">{item.deptName}</td>
-                                <td className="border border-slate-300 p-1">{item.uanNo || "-"}</td>
-                                <td className="border border-slate-300 p-1">{item.esicNo || "-"}</td>
                                 <td className="border border-slate-300 p-1 text-center">{item.workingDays}/{item.presentDays}</td>
                                 <td className="border border-slate-300 p-1 text-right">{formatCurrency(item.epfBasic)}</td>
                                 <td className="border border-slate-300 p-1 text-right">{formatCurrency(item.basic)}</td>
@@ -458,7 +479,7 @@ export default function SalarySheet() {
                     </tbody>
                     <tfoot>
                         <tr className="bg-slate-100 font-bold">
-                            <td colSpan={15} className="border border-slate-300 p-1 text-right">TOTAL</td>
+                            <td colSpan={11} className="border border-slate-300 p-1 text-right">TOTAL</td>
                             <td className="border border-slate-300 p-1 text-right">{formatCurrency(totals.gross)}</td>
                             <td colSpan={2} className="border border-slate-300 p-1"></td>
                             <td className="border border-slate-300 p-1 text-right">{formatCurrency(totals.deduction)}</td>
@@ -502,5 +523,5 @@ function SummaryCard({ title, value, icon, bgColor, iconColor }: any) {
 // Currency Helper
 function formatCurrency(val: number) {
     if (!val) return "₹0";
-    return `₹${Number(val).toLocaleString("en-IN")}`;
+    return fmtRupee(val);
 }
