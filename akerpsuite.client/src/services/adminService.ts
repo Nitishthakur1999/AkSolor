@@ -217,7 +217,7 @@ export const adminService = {
     getDeductions: (status: any = "") => apiCall(`${API_BASE}/deductions${status ? `?status=${status}` : ''}`),
     getAllEmployeeSalaries: () => apiCall(`${API_BASE}/salary/all`),
     deleteEmployeeSalary: (salId?: any) => apiCall(`${API_BASE}/salary/${salId}`, "DELETE"),
-
+    deletePayrollMonth: (payrollId?: any) => apiCall(`${API_BASE}/payroll/${payrollId}`, "DELETE"),
 
     // 12. Employee Loans / Advances
     createLoan: (payload?: any) => apiCall(`${API_BASE}/loans`, "POST", payload),

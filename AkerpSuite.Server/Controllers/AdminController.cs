@@ -1073,6 +1073,22 @@ namespace AkerpSuite.Server.Controllers
 
             return Ok(new { Success = true, Message = "Salary structure deleted successfully" });
         }
+
+        // DELETE api/admin/payroll/{payrollId}
+        [HttpDelete("payroll/{payrollId:int}")]
+        [RequirePermission("Payroll", "Delete")]
+        public async Task<IActionResult> DeletePayrollMonth(int payrollId)
+        {
+            var result = await _service.DeletePayrollMonthAsync(payrollId);
+
+            return result switch
+            {
+                PayrollDeleteResult.NotFound => NotFound(new { Success = false, Message = "Payroll month not found" }),
+                PayrollDeleteResult.Locked => BadRequest(new { Success = false, Message = "Finalized or paid payroll cannot be deleted" }),
+                _ => Ok(new { Success = true, Message = "Payroll month deleted successfully" })
+            };
+        }
+
         #endregion
 
         #region Employee Loans / Advances (CRUD + Approval + Closure)

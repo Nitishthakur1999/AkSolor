@@ -146,6 +146,7 @@ namespace AkerpSuite.Server.Services
         Task<IEnumerable<SalaryStructureResponseDto>> GetSalaryStructuresAsync();
         Task<IEnumerable<EmployeeSalaryListResponseDto>> GetAllEmployeeSalariesAsync();
         Task<bool> DeleteEmployeeSalaryAsync(int salId);
+        Task<PayrollDeleteResult> DeletePayrollMonthAsync(int payrollId);
 
         #endregion
 

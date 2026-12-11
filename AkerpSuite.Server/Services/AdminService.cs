@@ -345,7 +345,6 @@ namespace AkerpSuite.Server.Services
         #endregion
 
         #region Department Management
-
         public async Task<DepartmentResponseDto> CreateDepartmentAsync(
             DepartmentRequestDto request)
         {
@@ -1080,7 +1079,9 @@ namespace AkerpSuite.Server.Services
           => await _repository.GetAllEmployeeSalariesAsync();
         public async Task<bool> DeleteEmployeeSalaryAsync(int salId)
           => await _repository.DeleteEmployeeSalaryAsync(salId);
-
+        public Task<PayrollDeleteResult> DeletePayrollMonthAsync(int payrollId)
+           => _repository.DeletePayrollMonthAsync(payrollId);
+   
         #endregion
 
         #region Employee Loans
@@ -1637,82 +1638,7 @@ namespace AkerpSuite.Server.Services
 
         #endregion
 
-        #region Sunday work
-
-        //public async Task<SundayHolidayStatusReportDto> GetSundayHolidayStatusAsync(int month, int year)
-        //{
-        //    var sundayDates = GetSundaysInMonth(month, year);
-
-        //    var employees = await _repository.GetActiveEmployeesBasicAsync();
-
-        //    var monthStart = new DateTime(year, month, 1);
-        //    var monthEnd = monthStart.AddMonths(1).AddDays(-1);
-
-        //    var dutyRecords = await _repository.GetSundayDutyRecordsAsync(monthStart, monthEnd);
-        //    var ledgerRecords = await _repository.GetSundayLedgerAsync(month, year);
-        //    var holidays = await _repository.GetHolidaysByMonthAsync(month, year);
-
-        //    var report = new SundayHolidayStatusReportDto
-        //    {
-        //        Month = month,
-        //        Year = year,
-        //        MonthName = $"{CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month).ToUpper()} {year}",
-        //        SundayDates = sundayDates,
-        //        Holidays = holidays
-        //    };
-
-        //    int sr = 1;
-        //    foreach (var emp in employees)
-        //    {
-        //        var ledger = ledgerRecords.FirstOrDefault(l => l.EmpId == emp.EmpId);
-
-        //        var row = new SundayHolidayStatusRowDto
-        //        {
-        //            SrNo = sr++,
-        //            EmpId = emp.EmpId,
-        //            EmployeeName = emp.FullName.ToUpper(),
-        //            PreviousBalance = ledger?.OpeningBalance ?? 0,
-        //            MonthDutyCount = ledger?.DutyCount ?? 0,
-        //            MonthCompOff = ledger?.CompOffUsed ?? 0,
-        //        };
-
-        //        // Sunday + holiday dates, sorted (holiday priority: same din par holiday)
-        //        var columnDates = sundayDates
-        //            .Concat(holidays.Select(h => h.HolidayDate.Date))
-        //            .Distinct()
-        //            .OrderBy(d => d)
-        //            .ToList();
-
-        //        foreach (var date in columnDates)
-        //        {
-        //            var record = dutyRecords.FirstOrDefault(d => d.EmpId == emp.EmpId && d.DutyDate.Date == date);
-
-        //            string cellStatus;
-        //            if (record != null)
-        //            {
-        //                cellStatus = record.Status == "ON-DUTY" && !string.IsNullOrWhiteSpace(record.Location)
-        //                    ? $"ON-DUTY-{record.Location.ToUpper()}"
-        //                    : record.Status;
-        //            }
-        //            else if (holidays.Any(h => h.HolidayDate.Date == date))
-        //            {
-        //                cellStatus = "HOLIDAY";
-        //            }
-        //            else
-        //            {
-        //                cellStatus = (emp.JoiningDate == null || emp.JoiningDate <= date) ? "OFF" : "N/A";
-        //            }
-
-        //            row.Cells.Add(new SundayCellDto { Date = date, Status = cellStatus });
-        //        }
-
-        //        row.FinalDues = row.PreviousBalance + row.MonthDutyCount - row.MonthCompOff;
-        //        report.Rows.Add(row);
-        //    }
-
-        //    return report;
-        //}
-
+        #region Sunday work       
         public async Task<SundayHolidayStatusReportDto> GetSundayHolidayStatusAsync(int month, int year)
         {
             var sundayDates = GetSundaysInMonth(month, year);

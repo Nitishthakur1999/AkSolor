@@ -1249,7 +1249,7 @@ namespace AkerpSuite.Server.Repositories
             var parameters = new DynamicParameters();
             parameters.Add("p_emp_id", request.EmpId);
             parameters.Add("p_structure_id", request.StructureId);
-            parameters.Add("p_epf_basic", request.EpfBasic);   // ✅ NEW
+            parameters.Add("p_epf_basic", request.EpfBasic);   
             parameters.Add("p_basic", request.Basic);
             parameters.Add("p_hra", request.Hra);
             parameters.Add("p_ta", request.Ta);
@@ -1262,13 +1262,13 @@ namespace AkerpSuite.Server.Repositories
             parameters.Add("p_tds", request.Tds);
             parameters.Add("p_professional_tax", request.ProfessionalTax);
             parameters.Add("p_effective_from", request.EffectiveFrom);
+            parameters.Add("p_effective_to", request.EffectiveTo);
             parameters.Add("p_created_by", request.CreatedBy);
 
             return await connection.ExecuteScalarAsync<int>(
                 "sp_employee_salary_set", parameters,
                 commandType: CommandType.StoredProcedure);
         }
-
 
         public async Task<EmployeeSalaryResponseDto?> GetEmployeeSalaryAsync(int empId)
         {
@@ -1436,6 +1436,27 @@ namespace AkerpSuite.Server.Repositories
                 commandType: CommandType.StoredProcedure);
 
             return rows > 0;
+        }
+        public async Task<PayrollDeleteResult> DeletePayrollMonthAsync(int payrollId)
+        {
+            using var connection = _context.CreateConnection();
+
+            var parameters = new DynamicParameters();
+            parameters.Add("p_payroll_id", payrollId);
+            parameters.Add("p_result", dbType: DbType.Int32, direction: ParameterDirection.Output);
+
+            await connection.ExecuteAsync(
+                "sp_payroll_month_delete", parameters,
+                commandType: CommandType.StoredProcedure);
+
+            int code = parameters.Get<int>("p_result");
+
+            return code switch
+            {
+                0 => PayrollDeleteResult.Deleted,
+                1 => PayrollDeleteResult.NotFound,
+                _ => PayrollDeleteResult.Locked
+            };
         }
 
         #endregion

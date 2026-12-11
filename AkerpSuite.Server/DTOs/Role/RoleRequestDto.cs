@@ -285,6 +285,7 @@ namespace AkerpSuite.Server.DTOs.Role
         public decimal Tds { get; set; }
         public decimal ProfessionalTax { get; set; }
         public DateTime EffectiveFrom { get; set; }
+        public DateTime? EffectiveTo { get; set; }
         public int CreatedBy { get; set; }
     }
 
@@ -340,6 +341,14 @@ namespace AkerpSuite.Server.DTOs.Role
         public decimal Tds { get; set; }
         public decimal ProfessionalTax { get; set; }
         public DateTime EffectiveFrom { get; set; }
+        public DateTime? EffectiveTo { get; set; }
+    }
+
+    public enum PayrollDeleteResult
+    {
+        Deleted,
+        NotFound,
+        Locked
     }
     public class LoanRequestDto
     {
