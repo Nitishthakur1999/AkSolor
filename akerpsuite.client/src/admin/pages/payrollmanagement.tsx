@@ -276,12 +276,17 @@ function EmployeePicker({ label = "Employee *", value, onChange, required = true
 }
 
 // ── 1. Salary Structure Tab ───────────────────────────────────────────────
+// ── 1. Salary Structure Tab ───────────────────────────────────────────────
 function SalaryTab({ structures, onRefresh }: any) {
     const [showForm, setShowForm] = useState(false);
     const [search, setSearch] = useState("");
     const [saving, setSaving] = useState(false);
     const [editingName, setEditingName] = useState("");
     const [deletingId, setDeletingId] = useState<any>(null);
+
+    // Month filter: default current month
+    const [filterMonth, setFilterMonth] = useState(currentMonth);
+    const [filterYear, setFilterYear] = useState(currentYear);
 
     const canDelete = canDeleteSalary(getLoggedInUser());
 
@@ -331,19 +336,40 @@ function SalaryTab({ structures, onRefresh }: any) {
         window.scrollTo({ top: 0, behavior: "smooth" });
     };
 
+    // Selected month ka pehla aur aakhri din (YYYY-MM-DD, local date)
+    const monthRange = useMemo(() => {
+        const pad = (n: number) => String(n).padStart(2, "0");
+        const first = `${filterYear}-${pad(filterMonth)}-01`;
+        const lastDay = new Date(filterYear, filterMonth, 0).getDate();
+        const last = `${filterYear}-${pad(filterMonth)}-${pad(lastDay)}`;
+        return { first, last };
+    }, [filterMonth, filterYear]);
+
+    // Wo rows jo selected month mein active theen:
+    // effectiveFrom us month ke aakhri din tak ho, aur effectiveTo null ho ya month ke pehle din se bada/barabar ho
+    const monthFiltered = useMemo(() => {
+        return structures.filter((s: any) => {
+            const from = toDateInput(s.effectiveFrom);
+            const to = toDateInput(s.effectiveTo);
+            if (!from) return false;
+            const startedByMonthEnd = from <= monthRange.last;
+            const notEndedBeforeMonth = !to || to >= monthRange.first;
+            return startedByMonthEnd && notEndedBeforeMonth;
+        });
+    }, [structures, monthRange]);
+
     const filtered = useMemo(() => {
-        if (!search.trim()) return structures;
+        if (!search.trim()) return monthFiltered;
         const q = search.toLowerCase();
-        return structures.filter((s: any) =>
+        return monthFiltered.filter((s: any) =>
             `${s.firstName ?? ""} ${s.lastName ?? ""}`.toLowerCase().includes(q) ||
             String(s.empId ?? "").includes(q)
         );
-    }, [structures, search]);
+    }, [monthFiltered, search]);
 
     const handleSave = async (e: any) => {
         e.preventDefault();
 
-        // Field-wise validation: alert mein saaf pata chale ki kaun sa field khali hai
         const missing: string[] = [];
         if (!form.empId || isNaN(parseInt(form.empId))) missing.push("Employee");
         if (!form.basic || isNaN(parseFloat(form.basic))) missing.push("Basic");
@@ -433,14 +459,33 @@ function SalaryTab({ structures, onRefresh }: any) {
 
     return (
         <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="relative group w-full sm:max-w-xs">
-                    <i className="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-amber-500 transition-colors" />
-                    <input
-                        type="text" placeholder="Search by name or ID…"
-                        value={search} onChange={e => setSearch(e.target.value)}
-                        className="w-full pl-11 pr-4 py-2.5 text-sm font-medium rounded-xl border border-slate-200 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 bg-slate-50 focus:bg-white transition-all shadow-sm"
-                    />
+            <div className="flex flex-wrap items-end justify-between gap-4">
+                <div className="flex flex-wrap items-end gap-3">
+                    <div className="relative group w-full sm:max-w-xs">
+                        <i className="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-amber-500 transition-colors" />
+                        <input
+                            type="text" placeholder="Search by name or ID…"
+                            value={search} onChange={e => setSearch(e.target.value)}
+                            className="w-full pl-11 pr-4 py-2.5 text-sm font-medium rounded-xl border border-slate-200 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 bg-slate-50 focus:bg-white transition-all shadow-sm"
+                        />
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                        <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wide ml-1">Month</label>
+                        <div className="flex gap-2">
+                            <select
+                                value={filterMonth}
+                                onChange={e => setFilterMonth(parseInt(e.target.value))}
+                                className="px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-slate-700 bg-white focus:outline-none focus:border-amber-400 cursor-pointer shadow-sm"
+                            >
+                                {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                            </select>
+                            <input
+                                type="number" value={filterYear}
+                                onChange={e => setFilterYear(parseInt(e.target.value) || currentYear)}
+                                className="w-24 px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-slate-700 bg-white focus:outline-none focus:border-amber-400 shadow-sm"
+                            />
+                        </div>
+                    </div>
                 </div>
                 <button
                     onClick={() => (showForm ? closeForm() : setShowForm(true))}
@@ -489,6 +534,11 @@ function SalaryTab({ structures, onRefresh }: any) {
                 </form>
             )}
 
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 ml-1">
+                Salary structures active in {MONTHS[filterMonth - 1]} {filterYear}
+                <span className="text-slate-400 font-normal normal-case"> · {filtered.length} record(s)</span>
+            </p>
+
             <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-sm bg-white">
                 <table className="w-full text-sm border-collapse whitespace-nowrap min-w-[1100px]">
                     <thead className="bg-slate-50/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold border-b border-slate-200">
@@ -500,7 +550,7 @@ function SalaryTab({ structures, onRefresh }: any) {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                         {filtered.length === 0 ? (
-                            <tr><td colSpan={13} className="px-5 py-12 text-center text-slate-400 font-medium">No salary records found.</td></tr>
+                            <tr><td colSpan={13} className="px-5 py-12 text-center text-slate-400 font-medium">No salary records found for this month.</td></tr>
                         ) : filtered.map((s: any, i: number) => {
                             const gross = r2((Number(s.basic) || 0) + (Number(s.hra) || 0) + (Number(s.specialAllow) || 0));
                             const ctc = calcMonthlyCtc(s);
@@ -514,7 +564,6 @@ function SalaryTab({ structures, onRefresh }: any) {
                                         <div className="text-xs font-mono font-bold text-amber-600 mt-0.5">{s.empCode || `#${s.empId}`}</div>
                                     </td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.basic)}</td>
-                                    
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.epfBasic || s.basic)}</td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.hra)}</td>
                                     <td className="px-5 py-4 font-mono">{fmtINR(s.specialAllow)}</td>
