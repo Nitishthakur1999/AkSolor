@@ -192,6 +192,7 @@ export const adminService = {
     saveLeaveAllocation: (body?: any) => apiCall(`${API_BASE}/allocation`, "POST", body),
     shortLeavePunchOut: (leaveId?: any) => apiCall(`${BASE}/api/hr/leave/${leaveId}/punch-out`, "POST"),
     shortLeavePunchIn: (leaveId?: any) => apiCall(`${BASE}/api/hr/leave/${leaveId}/punch-in`, "POST"),
+    hrEditShortLeavePunch: (leaveId?: any, payload?: any) =>apiCall(`${API_BASE}/leave/short/${leaveId}/punch-times`, "PATCH", payload),
 
 
     // 10. Page Master

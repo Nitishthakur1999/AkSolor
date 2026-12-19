@@ -114,6 +114,7 @@ namespace AkerpSuite.Server.Repositories
         Task InsertLeaveNotificationAsync(int empId, string forwardedToRole, int leaveId, string message);
         Task<IEnumerable<NotificationDto>> GetUnreadNotificationsAsync(int userId);
         Task MarkNotificationReadAsync(int notificationId, int userId);
+        Task HrEditShortLeavePunchAsync(int leaveId, int hrEmpId, TimeSpan punchOut, TimeSpan punchIn, string? remarks, decimal shiftHours);
 
         //Bank entry detail
         Task<int> CreateLeaveBalanceAsync(LeaveBalanceCreateRequestDto request);

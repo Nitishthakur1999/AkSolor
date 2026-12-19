@@ -138,6 +138,13 @@ export default function LeaveRequests() {
     // leaveId currently mid-flight (prevents double-submit)
     const [actioningId, setActioningId] = useState(null);
 
+    // HR short leave punch edit
+    const [editPunchReq, setEditPunchReq] = useState<any>(null);
+    const [editPunchOut, setEditPunchOut] = useState("");
+    const [editPunchIn, setEditPunchIn] = useState("");
+    const [editPunchRemarks, setEditPunchRemarks] = useState("");
+    const [editPunchSaving, setEditPunchSaving] = useState(false);
+
     // load once + polling + focus refresh, so HR/Manager tab
     // status (Approved/Rejected/Forwarded) stays in sync across users
     useEffect(() => {
@@ -238,6 +245,40 @@ export default function LeaveRequests() {
             alert(backendMsg || "Something went wrong while processing this request.");
         } finally {
             setActioningId(null);
+        }
+    };
+
+    // ── HR short leave punch edit ──
+    const openEditPunch = (req: any) => {
+        setEditPunchReq(req);
+        setEditPunchOut((req.punchOutTime || req.fromTime || "").toString().slice(11, 16) || (req.fromTime || "").toString().slice(0, 5));
+        setEditPunchIn((req.punchInTime || req.toTime || "").toString().slice(11, 16) || (req.toTime || "").toString().slice(0, 5));
+        setEditPunchRemarks("");
+    };
+
+    const saveEditPunch = async () => {
+        if (!editPunchReq) return;
+        if (!editPunchOut || !editPunchIn) {
+            alert("Punch Out and Punch In times are required.");
+            return;
+        }
+        setEditPunchSaving(true);
+        try {
+            const res = await adminService.hrEditShortLeavePunch(editPunchReq.leaveId, {
+                punchOutTime: `${editPunchOut}:00`,
+                punchInTime: `${editPunchIn}:00`,
+                remarks: editPunchRemarks || null,
+            });
+            if (res.Success || res.success) {
+                setEditPunchReq(null);
+                loadRequests(true);
+            } else {
+                alert(res.Message || "Failed to update punch times");
+            }
+        } catch (err: any) {
+            alert(err?.message || "Something went wrong");
+        } finally {
+            setEditPunchSaving(false);
         }
     };
 
@@ -643,28 +684,38 @@ export default function LeaveRequests() {
                                                                 </div>
                                                             </div>
                                                         ) : (
-                                                            <div className="flex items-center justify-center gap-2">
-                                                                <button
-                                                                    disabled={actioningId === req.leaveId}
-                                                                    onClick={() => { setApprovePickerId(req.leaveId); setSelectedLeaveTypeId(""); }}
-                                                                    className="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/50 text-[11px] font-bold uppercase tracking-wider text-emerald-700 hover:bg-emerald-100 disabled:opacity-40 transition-colors"
-                                                                >
-                                                                    Approve
-                                                                </button>
-                                                                <button
-                                                                    disabled={actioningId === req.leaveId}
-                                                                    onClick={() => handleLeaveAction(req.leaveId, "Rejected")}
-                                                                    className="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200/50 text-[11px] font-bold uppercase tracking-wider text-rose-700 hover:bg-rose-100 disabled:opacity-40 transition-colors"
-                                                                >
-                                                                    {actioningId === req.leaveId ? "..." : "Reject"}
-                                                                </button>
-                                                                <button
-                                                                    disabled={actioningId === req.leaveId}
-                                                                    onClick={() => { setForwardPickerId(req.leaveId); setSelectedLeaveTypeId(""); }}
-                                                                    className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200/50 text-[11px] font-bold uppercase tracking-wider text-sky-700 hover:bg-sky-100 disabled:opacity-40 transition-colors"
-                                                                >
-                                                                    Forward
-                                                                </button>
+                                                            <div className="flex flex-col items-center gap-2">
+                                                                <div className="flex items-center justify-center gap-2">
+                                                                    <button
+                                                                        disabled={actioningId === req.leaveId}
+                                                                        onClick={() => { setApprovePickerId(req.leaveId); setSelectedLeaveTypeId(""); }}
+                                                                        className="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/50 text-[11px] font-bold uppercase tracking-wider text-emerald-700 hover:bg-emerald-100 disabled:opacity-40 transition-colors"
+                                                                    >
+                                                                        Approve
+                                                                    </button>
+                                                                    <button
+                                                                        disabled={actioningId === req.leaveId}
+                                                                        onClick={() => handleLeaveAction(req.leaveId, "Rejected")}
+                                                                        className="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200/50 text-[11px] font-bold uppercase tracking-wider text-rose-700 hover:bg-rose-100 disabled:opacity-40 transition-colors"
+                                                                    >
+                                                                        {actioningId === req.leaveId ? "..." : "Reject"}
+                                                                    </button>
+                                                                    <button
+                                                                        disabled={actioningId === req.leaveId}
+                                                                        onClick={() => { setForwardPickerId(req.leaveId); setSelectedLeaveTypeId(""); }}
+                                                                        className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200/50 text-[11px] font-bold uppercase tracking-wider text-sky-700 hover:bg-sky-100 disabled:opacity-40 transition-colors"
+                                                                    >
+                                                                        Forward
+                                                                    </button>
+                                                                </div>
+                                                                {short && (
+                                                                    <button
+                                                                        onClick={() => openEditPunch(req)}
+                                                                        className="px-3 py-1.5 rounded-lg bg-violet-50 border border-violet-200/50 text-[11px] font-bold uppercase tracking-wider text-violet-700 hover:bg-violet-100 transition-colors"
+                                                                    >
+                                                                        <i className="fa-solid fa-pen" /> Edit Punch
+                                                                    </button>
+                                                                )}
                                                             </div>
                                                         )
                                                     ) : (
@@ -746,6 +797,50 @@ export default function LeaveRequests() {
                     </div>
                 )}
             </div>
+
+            {/* HR short leave punch edit modal */}
+            {editPunchReq && (
+                <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+                    <div className="bg-white w-full max-w-md rounded-2xl p-6 shadow-xl space-y-4">
+                        <div className="flex justify-between items-center">
+                            <h3 className="text-lg font-bold text-slate-900">Edit Short Leave Punch</h3>
+                            <button onClick={() => setEditPunchReq(null)} className="text-slate-400 hover:text-slate-700">
+                                <i className="fa-solid fa-xmark" />
+                            </button>
+                        </div>
+                        <p className="text-sm font-semibold text-slate-700">{editPunchReq.fullName}</p>
+
+                        <div className="grid grid-cols-2 gap-4">
+                            <div>
+                                <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1.5">Punch Out</label>
+                                <input type="time" value={editPunchOut} onChange={(e) => setEditPunchOut(e.target.value)}
+                                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm" />
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1.5">Punch In</label>
+                                <input type="time" value={editPunchIn} onChange={(e) => setEditPunchIn(e.target.value)}
+                                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm" />
+                            </div>
+                        </div>
+
+                        <div>
+                            <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1.5">Remarks</label>
+                            <textarea rows={2} value={editPunchRemarks} onChange={(e) => setEditPunchRemarks(e.target.value)}
+                                placeholder="Reason for HR edit..."
+                                className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm resize-none" />
+                        </div>
+
+                        <div className="flex gap-3 pt-2">
+                            <button onClick={() => setEditPunchReq(null)}
+                                className="flex-1 py-2.5 text-xs font-bold text-slate-600 border border-slate-300 rounded-xl">Cancel</button>
+                            <button onClick={saveEditPunch} disabled={editPunchSaving}
+                                className="flex-1 py-2.5 bg-[#0b2836] text-white font-bold rounded-xl text-sm disabled:opacity-60">
+                                {editPunchSaving ? "Saving..." : "Save"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

@@ -269,6 +269,13 @@ namespace AkerpSuite.Server.DTOs.Role
         public string? RelieverRemarks { get; set; }
         public DateTime? RelieverActionAt { get; set; }
     }
+    public class ShortLeaveHrEditDto
+    {
+        public TimeSpan? PunchOutTime { get; set; }
+        public TimeSpan? PunchInTime { get; set; }
+        public string? Remarks { get; set; }
+    }
+
     public class NotificationDto
     {
         public int NotificationId { get; set; }

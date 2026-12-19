@@ -16,13 +16,10 @@ function getStage(req: any): Stage {
     const status = req.status;
     const rel = req.relieverStatus;
 
-    // Short leave: status hamesha Pending, stage punch times se nikalta hai
-    if (req.isShortLeave && status === "Pending") {
-        if (!req.punchOutTime) return "Awaiting Punch Out";
-        // Punch Out ke baad employee "out" hai. HR ko request Punch In ke baad hi dikhti hai.
-        if (!req.punchInTime) return "Out on Short Leave";
-        return "Awaiting HR";
-    }
+if (req.isShortLeave && status === "Pending") {
+    if (!req.punchOutTime) return "Awaiting Punch Out";
+    return "Awaiting HR";
+}
     if (req.isShortLeave && req.punchOutTime && !req.punchInTime && ["Forwarded", "Approved"].includes(status)) {
         return status as Stage;
     }

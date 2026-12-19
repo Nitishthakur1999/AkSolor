@@ -25,7 +25,7 @@ namespace AkerpSuite.Server.Services
         private const string AppointmentTemplatePath = "Templates/Appointment_Letter_Template.docx";
         private const string RegularizationTemplatePath = "Templates/Regularization_of_Service_Template.docx";
         private const string RelievingTemplatePath = "Templates/Relieving_Letter_Template.docx";
-
+        private const decimal SHORT_LEAVE_MAX_HOURS_FALLBACK = 3m;
         public AdminService(
             IAdminRepositories repository,
             FileUploadHelper fileUploadHelper,
@@ -910,6 +910,29 @@ namespace AkerpSuite.Server.Services
 
         public async Task<IEnumerable<LeaveRequestResponseDto>> GetLeaveHistoryAsync(int empId, int? year)
             => await _repository.GetLeaveHistoryAsync(empId, year);
+
+        public async Task HrEditShortLeavePunchAsync(int leaveId, int hrEmpId, ShortLeaveHrEditDto request)
+        {
+            if (request.PunchOutTime == null || request.PunchInTime == null)
+                throw new InvalidOperationException("Punch Out and Punch In times are required.");
+
+            if (request.PunchInTime <= request.PunchOutTime)
+                throw new InvalidOperationException("Punch In must be after Punch Out.");
+
+            var hours = (request.PunchInTime.Value - request.PunchOutTime.Value).TotalHours;
+            if ((decimal)hours > SHORT_LEAVE_MAX_HOURS_FALLBACK)
+                throw new InvalidOperationException("Short leave cannot exceed 3 hours.");
+
+            var shiftHours = _configuration.GetValue("Leave:ShiftHours", 8m);
+            if (shiftHours <= 0) shiftHours = 8m;
+
+            await _repository.HrEditShortLeavePunchAsync(
+                leaveId, hrEmpId,
+                request.PunchOutTime.Value,
+                request.PunchInTime.Value,
+                request.Remarks,
+                shiftHours);
+        }
 
         //Bank entey detail
         public async Task<int> CreateLeaveBalanceAsync(LeaveBalanceCreateRequestDto request)

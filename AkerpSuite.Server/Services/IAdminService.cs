@@ -107,6 +107,7 @@ namespace AkerpSuite.Server.Services
         Task<LeaveRequestResponseDto?> GetLeaveRequestByIdAsync(int leaveId);
         Task<bool> LeaveActionAsync(int leaveId, LeaveActionRequestDto request, int roleId);
         Task<IEnumerable<LeaveRequestResponseDto>> GetLeaveHistoryAsync(int empId, int? year);
+        Task HrEditShortLeavePunchAsync(int leaveId, int hrEmpId, ShortLeaveHrEditDto request);
 
         //Bank entey detail
         Task<int> CreateLeaveBalanceAsync(LeaveBalanceCreateRequestDto request);

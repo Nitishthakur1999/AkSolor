@@ -494,7 +494,6 @@ namespace AkerpSuite.Server.Repositories
         #endregion
 
         #region Department Management
-
         public async Task<int> CreateDepartmentAsync(
             DepartmentRequestDto request)
         {
@@ -1151,6 +1150,30 @@ namespace AkerpSuite.Server.Repositories
                 "sp_notification_mark_read",
                 new { p_notification_id = notificationId, p_emp_id = userId },
                 commandType: System.Data.CommandType.StoredProcedure);
+        }
+
+        public async Task HrEditShortLeavePunchAsync(int leaveId, int hrEmpId, TimeSpan punchOut, TimeSpan punchIn, string? remarks, decimal shiftHours)
+        {
+            using var conn = _context.CreateConnection();
+            try
+            {
+                await conn.ExecuteAsync(
+                    "sp_leave_short_hr_edit",
+                    new
+                    {
+                        p_leave_id = leaveId,
+                        p_hr_emp_id = hrEmpId,
+                        p_punch_out = punchOut,
+                        p_punch_in = punchIn,
+                        p_remarks = remarks,
+                        p_shift_hours = shiftHours
+                    },
+                    commandType: CommandType.StoredProcedure);
+            }
+            catch (MySqlConnector.MySqlException ex) when (ex.SqlState == "45000")
+            {
+                throw new InvalidOperationException(ex.Message);
+            }
         }
 
         public async Task<IEnumerable<LeaveRequestResponseDto>> GetLeaveHistoryAsync(int empId, int? year)

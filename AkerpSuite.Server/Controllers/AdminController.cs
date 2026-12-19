@@ -794,6 +794,17 @@ namespace AkerpSuite.Server.Controllers
                 return BadRequest(new { Success = false, Message = ex.Message });
             }
         }
+        // PATCH api/admin/leave/short/{leaveId}/punch-times
+        [HttpPatch("leave/short/{leaveId}/punch-times")]
+        [RequirePermission("Leave", "Approve")]
+        public async Task<IActionResult> HrEditShortLeavePunch(int leaveId, [FromBody] ShortLeaveHrEditDto request)
+        {
+            if (!User.TryGetEmpId(out int hrEmpId))
+                return Unauthorized(new { Success = false, Message = "Invalid token — emp_id missing" });
+
+            await _service.HrEditShortLeavePunchAsync(leaveId, hrEmpId, request);
+            return Ok(new { Success = true, Message = "Short leave punch times updated." });
+        }
 
         // GET api/leave/history/{empId}?year=2025
         [HttpGet("history/{empId}")]
