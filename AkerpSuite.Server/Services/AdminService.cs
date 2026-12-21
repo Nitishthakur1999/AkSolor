@@ -300,7 +300,7 @@ namespace AkerpSuite.Server.Services
         {
             var employees = await _repository.GetAllEmployeesAsync(departmentId, roleId, status, designationId);
 
-            var allRoles = await _repository.GetRolesAsync(); 
+            var allRoles = await _repository.GetRolesAsync();
             var roleNameById = allRoles.ToDictionary(r => r.RoleId, r => r.RoleName);
             var viewerRoleData = allRoles.FirstOrDefault(r => string.Equals(r.RoleName, viewerRole, StringComparison.OrdinalIgnoreCase));
             bool viewerIsCmdEqual = viewerRoleData?.IsCmdEqual ?? false;
@@ -311,7 +311,7 @@ namespace AkerpSuite.Server.Services
                 if (!roleNameById.TryGetValue(e.RoleId.Value, out var empRoleName)) return false;
 
                 if (string.Equals(empRoleName, Roles.CMD, StringComparison.OrdinalIgnoreCase))
-                    return false; 
+                    return false;
 
                 return Roles.CanView(viewerIsCmdEqual, viewerRole, empRoleName);
             });
@@ -1104,7 +1104,7 @@ namespace AkerpSuite.Server.Services
           => await _repository.DeleteEmployeeSalaryAsync(salId);
         public Task<PayrollDeleteResult> DeletePayrollMonthAsync(int payrollId)
            => _repository.DeletePayrollMonthAsync(payrollId);
-   
+
         #endregion
 
         #region Employee Loans
@@ -1778,6 +1778,34 @@ namespace AkerpSuite.Server.Services
 
         #endregion
 
+        //#region Announcements
+        //public async Task<int> CreateAnnouncementAsync(AnnouncementCreateDto request, int createdBy, string createdByName)
+        //{
+        //    if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Message))
+        //        throw new ArgumentException("Title and message are required.");
+
+        //    var validPriorities = new[] { "Normal", "Important", "Urgent" };
+        //    if (!validPriorities.Contains(request.Priority))
+        //        request.Priority = "Normal";
+
+        //    return await _repository.CreateAnnouncementAsync(
+        //        request.Title.Trim(), request.Message.Trim(), request.Priority, createdBy, createdByName);
+        //}
+
+        //public Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId)
+        //    => _repository.GetActiveAnnouncementsAsync(employeeId);
+
+        //public Task MarkAnnouncementReadAsync(int announcementId, int employeeId)
+        //    => _repository.MarkAnnouncementReadAsync(announcementId, employeeId);
+
+        //public Task<IEnumerable<AnnouncementManageDto>> GetAllAnnouncementsAsync(int createdBy)
+        //    => _repository.GetAllAnnouncementsAsync(createdBy);
+
+        //public Task<bool> DeleteAnnouncementAsync(int announcementId)
+        //    => _repository.DeleteAnnouncementAsync(announcementId);
+        //#endregion
+
+
         #region Announcements
         public async Task<int> CreateAnnouncementAsync(AnnouncementCreateDto request, int createdBy, string createdByName)
         {
@@ -1788,8 +1816,26 @@ namespace AkerpSuite.Server.Services
             if (!validPriorities.Contains(request.Priority))
                 request.Priority = "Normal";
 
+            var targets = (request.Targets ?? new List<AnnouncementTargetDto>())
+                .Where(t => t != null)
+                .ToList();
+
+            var validTypes = new[] { "Employee", "Department" };
+            if (targets.Any(t => !validTypes.Contains(t.Type) || t.Id <= 0))
+                throw new ArgumentException("Each target must have a valid Type (Employee/Department) and Id.");
+
+            targets = targets
+                .GroupBy(t => new { t.Type, t.Id })
+                .Select(g => g.First())
+                .ToList();
+
             return await _repository.CreateAnnouncementAsync(
-                request.Title.Trim(), request.Message.Trim(), request.Priority, createdBy, createdByName);
+                request.Title.Trim(),
+                request.Message.Trim(),
+                request.Priority,
+                createdBy,
+                createdByName,
+                targets);
         }
 
         public Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId)
@@ -1804,6 +1850,5 @@ namespace AkerpSuite.Server.Services
         public Task<bool> DeleteAnnouncementAsync(int announcementId)
             => _repository.DeleteAnnouncementAsync(announcementId);
         #endregion
-
     }
 }

@@ -1,5 +1,6 @@
 ﻿using AkerpSuite.Server.Dtos.Auth;
 using AkerpSuite.Server.DTOs.Role;
+using static AkerpSuite.Server.DTOs.Role.AnnouncementResponseDto;
 
 namespace AkerpSuite.Server.Repositories
 {
@@ -258,13 +259,21 @@ namespace AkerpSuite.Server.Repositories
         Task<IEnumerable<MonthlyAttendanceReportDto>> GetMonthlyAttendanceReportAsync(int month, int year, int? empId);
         #endregion
 
+        //#region Announcements
+        //Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName);
+        //Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId);
+        //Task MarkAnnouncementReadAsync(int announcementId, int employeeId);
+        //Task<IEnumerable<AnnouncementManageDto>> GetAllAnnouncementsAsync(int createdBy);
+        //Task<bool> DeleteAnnouncementAsync(int announcementId);
+
+        //#endregion
+
         #region Announcements
-        Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName);
+        Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName, List<AnnouncementTargetDto> targets);
         Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId);
         Task MarkAnnouncementReadAsync(int announcementId, int employeeId);
         Task<IEnumerable<AnnouncementManageDto>> GetAllAnnouncementsAsync(int createdBy);
         Task<bool> DeleteAnnouncementAsync(int announcementId);
-
         #endregion
 
     }

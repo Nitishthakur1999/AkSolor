@@ -1,5 +1,6 @@
 ﻿using AkerpSuite.Server.Dtos.Auth;
 using AkerpSuite.Server.DTOs.Role;
+using static AkerpSuite.Server.DTOs.Role.AnnouncementResponseDto;
 
 namespace AkerpSuite.Server.Services
 {
@@ -247,13 +248,21 @@ namespace AkerpSuite.Server.Services
         Task<IEnumerable<MonthlyAttendanceReportDto>> GetMonthlyAttendanceReportAsync(int month, int year, int? empId);
         #endregion
 
+        //#region Announcements
+        //Task<int> CreateAnnouncementAsync(AnnouncementCreateDto request, int createdBy, string createdByName);
+        //Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId);
+        //Task MarkAnnouncementReadAsync(int announcementId, int employeeId);
+        //Task<IEnumerable<AnnouncementManageDto>> GetAllAnnouncementsAsync(int createdBy);
+        //Task<bool> DeleteAnnouncementAsync(int announcementId);
+
+        //#endregion
+
         #region Announcements
         Task<int> CreateAnnouncementAsync(AnnouncementCreateDto request, int createdBy, string createdByName);
         Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId);
         Task MarkAnnouncementReadAsync(int announcementId, int employeeId);
         Task<IEnumerable<AnnouncementManageDto>> GetAllAnnouncementsAsync(int createdBy);
         Task<bool> DeleteAnnouncementAsync(int announcementId);
-
         #endregion
 
     }

@@ -647,19 +647,22 @@ namespace AkerpSuite.Server.DTOs.Role
     public class AnnouncementResponseDto
     {
         public int AnnouncementId { get; set; }
-        public string Title { get; set; }
-        public string Message { get; set; }
-        public string Priority { get; set; }
+        public string Title { get; set; } = string.Empty;
+        public string Message { get; set; } = string.Empty;
+        public string Priority { get; set; } = "Normal";
         public int CreatedBy { get; set; }
-        public string CreatedByName { get; set; }
+        public string CreatedByName { get; set; } = string.Empty;
         public DateTime CreatedAt { get; set; }
         public bool IsRead { get; set; }
+        public bool IsPersonal { get; set; }
     }
 
     public class AnnouncementManageDto : AnnouncementResponseDto
     {
         public bool IsActive { get; set; }
         public DateTime? DeletedAt { get; set; }
+        public string? TargetSummary { get; set; }
     }
 
 }
+

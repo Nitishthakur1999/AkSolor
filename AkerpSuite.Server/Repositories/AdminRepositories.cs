@@ -1113,7 +1113,7 @@ namespace AkerpSuite.Server.Repositories
                     p_approved_by = request.ApprovedBy,
                     p_remarks = request.Remarks,
                     p_forwarded_to_role = request.ForwardedToRole,
-                    p_leave_type_id = request.LeaveTypeId   
+                    p_leave_type_id = request.LeaveTypeId
                 },
                 commandType: System.Data.CommandType.StoredProcedure);
             return (rows ?? 0) > 0;
@@ -1272,7 +1272,7 @@ namespace AkerpSuite.Server.Repositories
             var parameters = new DynamicParameters();
             parameters.Add("p_emp_id", request.EmpId);
             parameters.Add("p_structure_id", request.StructureId);
-            parameters.Add("p_epf_basic", request.EpfBasic);   
+            parameters.Add("p_epf_basic", request.EpfBasic);
             parameters.Add("p_basic", request.Basic);
             parameters.Add("p_hra", request.Hra);
             parameters.Add("p_ta", request.Ta);
@@ -2193,13 +2193,75 @@ namespace AkerpSuite.Server.Repositories
 
         #endregion
 
+        //#region Announcements
+        //public async Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName)
+        //{
+        //    using var conn = _context.CreateConnection();
+        //    return await conn.ExecuteScalarAsync<int>(
+        //        "sp_Announcement_Create",
+        //        new { p_Title = title, p_Message = message, p_Priority = priority, p_CreatedBy = createdBy, p_CreatedByName = createdByName },
+        //        commandType: CommandType.StoredProcedure);
+        //}
+
+        //public async Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId)
+        //{
+        //    using var conn = _context.CreateConnection();
+        //    return await conn.QueryAsync<AnnouncementResponseDto>(
+        //        "sp_Announcement_GetActive",
+        //        new { p_EmployeeId = employeeId },
+        //        commandType: CommandType.StoredProcedure);
+        //}
+
+        //public async Task MarkAnnouncementReadAsync(int announcementId, int employeeId)
+        //{
+        //    using var conn = _context.CreateConnection();
+        //    await conn.ExecuteAsync(
+        //        "sp_Announcement_MarkRead",
+        //        new { p_AnnouncementId = announcementId, p_EmployeeId = employeeId },
+        //        commandType: CommandType.StoredProcedure);
+        //}
+
+        //public async Task<IEnumerable<AnnouncementManageDto>> GetAllAnnouncementsAsync(int createdBy)
+        //{
+        //    using var conn = _context.CreateConnection();
+        //    return await conn.QueryAsync<AnnouncementManageDto>(
+        //        "sp_Announcement_GetAll",
+        //        new { p_CreatedBy = createdBy },
+        //        commandType: CommandType.StoredProcedure);
+        //}
+
+        //public async Task<bool> DeleteAnnouncementAsync(int announcementId)
+        //{
+        //    using var conn = _context.CreateConnection();
+        //    var updated = await conn.ExecuteScalarAsync<int>(
+        //        "sp_Announcement_Delete",
+        //        new { p_AnnouncementId = announcementId },
+        //        commandType: CommandType.StoredProcedure);
+        //    return updated > 0;
+        //}
+        //#endregion
+
         #region Announcements
-        public async Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName)
+        public async Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName, List<AnnouncementTargetDto> targets)
         {
             using var conn = _context.CreateConnection();
+
+            string? targetsJson = (targets == null || targets.Count == 0)
+                ? null
+                : System.Text.Json.JsonSerializer.Serialize(
+                    targets.Select(t => new { type = t.Type, id = t.Id }));
+
             return await conn.ExecuteScalarAsync<int>(
                 "sp_Announcement_Create",
-                new { p_Title = title, p_Message = message, p_Priority = priority, p_CreatedBy = createdBy, p_CreatedByName = createdByName },
+                new
+                {
+                    p_Title = title,
+                    p_Message = message,
+                    p_Priority = priority,
+                    p_CreatedBy = createdBy,
+                    p_CreatedByName = createdByName,
+                    p_Targets = targetsJson
+                },
                 commandType: CommandType.StoredProcedure);
         }
 

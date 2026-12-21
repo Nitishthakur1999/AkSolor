@@ -19,6 +19,23 @@ const QUICK_LINK_DEFS = [
     { label: "Sales Leads", match: ["lead"], icon: "fa-chart-line", tone: "bg-indigo-50 text-indigo-600" },
 ];
 
+const EMP_AVATAR_COLORS = [
+    "bg-amber-100 text-amber-700",
+    "bg-sky-100 text-sky-700",
+    "bg-violet-100 text-violet-700",
+    "bg-rose-100 text-rose-700",
+    "bg-emerald-100 text-emerald-700",
+    "bg-indigo-100 text-indigo-700",
+];
+
+function empInitials(emp) {
+    return `${emp.firstName?.[0] ?? ""}${emp.lastName?.[0] ?? ""}`.toUpperCase();
+}
+
+function empAvatarColor(id) {
+    return EMP_AVATAR_COLORS[Number(id) % EMP_AVATAR_COLORS.length];
+}
+
 function resolveQuickLinks() {
     let pages = [];
     try {
@@ -408,6 +425,7 @@ export default function Dashboard() {
                             <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Announcements</p>
                             {announcements.slice(0, 3).map((a) => {
                                 const isRead = a.IsRead ?? a.isRead;
+                                const isPersonal = a.IsPersonal ?? a.isPersonal;
                                 return (
                                     <button
                                         key={a.AnnouncementId ?? a.announcementId}
@@ -416,8 +434,15 @@ export default function Dashboard() {
                                             }`}
                                     >
                                         {!isRead && <span className="shrink-0 w-2 h-2 rounded-full bg-rose-500 mt-1.5" />}
-                                        <div>
-                                            <p className="text-sm font-semibold text-slate-700">{a.Title ?? a.title}</p>
+                                        <div className="min-w-0">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <p className="text-sm font-semibold text-slate-700">{a.Title ?? a.title}</p>
+                                                {isPersonal && (
+                                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-700">
+                                                        Personal
+                                                    </span>
+                                                )}
+                                            </div>
                                             <p className="text-xs text-slate-500">{a.Message ?? a.message}</p>
                                             <p className="text-[10px] text-slate-400 mt-0.5">
                                                 {a.CreatedByName ?? a.createdByName} ·{" "}
@@ -477,6 +502,14 @@ function AnnouncementsManageTab({ onChanged }) {
     const [priority, setPriority] = useState("Normal");
     const [submitting, setSubmitting] = useState(false);
 
+    // Targeting
+    const [audience, setAudience] = useState("all"); // "all" | "employees" | "departments"
+    const [selEmps, setSelEmps] = useState([]);
+    const [selDepts, setSelDepts] = useState([]);
+    const [employees, setEmployees] = useState([]);
+    const [departments, setDepartments] = useState([]);
+    const [empSearch, setEmpSearch] = useState("");
+
     const load = async () => {
         setLoading(true);
         try {
@@ -491,13 +524,35 @@ function AnnouncementsManageTab({ onChanged }) {
 
     useEffect(() => { load(); }, []);
 
+    useEffect(() => {
+        adminService.getEmployees().then((r) => {
+            if (r.Success || r.success) setEmployees(r.Data || r.data || []);
+        }).catch((err) => console.error("Employees load failed:", err));
+
+        adminService.getDepartments().then((r) => {
+            if (r.Success || r.success) setDepartments(r.Data || r.data || []);
+        }).catch((err) => console.error("Departments load failed:", err));
+    }, []);
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (!title.trim() || !message.trim()) return;
+
+        const targets =
+            audience === "employees" ? selEmps.map((id) => ({ type: "Employee", id }))
+                : audience === "departments" ? selDepts.map((id) => ({ type: "Department", id }))
+                    : [];
+
+        if (audience !== "all" && targets.length === 0) {
+            alert("Select at least one recipient.");
+            return;
+        }
+
         setSubmitting(true);
         try {
-            await adminService.createAnnouncement({ title, message, priority });
+            await adminService.createAnnouncement({ title, message, priority, targets });
             setTitle(""); setMessage(""); setPriority("Normal");
+            setAudience("all"); setSelEmps([]); setSelDepts([]); setEmpSearch("");
             load();
             onChanged?.();
         } catch (err) {
@@ -518,6 +573,121 @@ function AnnouncementsManageTab({ onChanged }) {
         }
     };
 
+    const PRIORITY_STYLES = {
+        Normal: "bg-slate-100 text-slate-600 ring-slate-500/20",
+        Important: "bg-amber-50 text-amber-700 ring-amber-600/20",
+        Urgent: "bg-rose-50 text-rose-700 ring-rose-600/20",
+    };
+    const PRIORITY_DOT = { Normal: "bg-slate-400", Important: "bg-amber-500", Urgent: "bg-rose-500" };
+
+    // Selected employees ki checklist ke liye helpers
+    const renderEmployeePicker = () => {
+        const q = empSearch.trim().toLowerCase();
+        const filteredEmps = employees.filter((emp) =>
+            `${emp.firstName} ${emp.lastName} ${emp.empCode}`.toLowerCase().includes(q)
+        );
+        const selectedEmpObjs = employees.filter((emp) => selEmps.includes(emp.empId));
+        const allFilteredSelected =
+            filteredEmps.length > 0 && filteredEmps.every((emp) => selEmps.includes(emp.empId));
+
+        const toggleEmp = (id) =>
+            setSelEmps((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+        return (
+            <div className="mt-2 border border-slate-200 rounded-xl overflow-hidden">
+                {/* Selected chips */}
+                {selectedEmpObjs.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 p-2.5 bg-violet-50/50 border-b border-slate-200">
+                        {selectedEmpObjs.map((emp) => (
+                            <span
+                                key={emp.empId}
+                                className="inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full bg-white border border-violet-200 text-xs font-semibold text-slate-700"
+                            >
+                                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold ${empAvatarColor(emp.empId)}`}>
+                                    {empInitials(emp)}
+                                </span>
+                                {emp.firstName} {emp.lastName}
+                                <button
+                                    type="button"
+                                    onClick={() => toggleEmp(emp.empId)}
+                                    className="ml-0.5 text-slate-400 hover:text-rose-600"
+                                    title="Remove"
+                                >
+                                    <i className="fa-solid fa-xmark text-[10px]" />
+                                </button>
+                            </span>
+                        ))}
+                    </div>
+                )}
+
+                {/* Search + bulk actions */}
+                <div className="flex items-center gap-2 p-2.5 border-b border-slate-200">
+                    <div className="relative flex-1">
+                        <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
+                        <input
+                            value={empSearch}
+                            onChange={(e) => setEmpSearch(e.target.value)}
+                            placeholder="Search name or code..."
+                            className="w-full pl-8 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-300/50"
+                        />
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() =>
+                            setSelEmps((prev) =>
+                                allFilteredSelected
+                                    ? prev.filter((id) => !filteredEmps.some((e) => e.empId === id))
+                                    : [...new Set([...prev, ...filteredEmps.map((e) => e.empId)])]
+                            )
+                        }
+                        className="px-2.5 py-2 text-[11px] font-bold uppercase tracking-wide text-violet-700 hover:bg-violet-50 rounded-lg whitespace-nowrap"
+                    >
+                        {allFilteredSelected ? "Clear" : "Select all"}
+                    </button>
+                </div>
+
+                {/* Checklist */}
+                <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                    {filteredEmps.length === 0 ? (
+                        <p className="px-3 py-6 text-center text-xs text-slate-400">No employees match "{empSearch}"</p>
+                    ) : (
+                        filteredEmps.map((emp) => {
+                            const checked = selEmps.includes(emp.empId);
+                            return (
+                                <label
+                                    key={emp.empId}
+                                    className={`flex items-center gap-3 px-3 py-2.5 cursor-pointer transition-colors ${checked ? "bg-violet-50/60" : "hover:bg-slate-50"}`}
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => toggleEmp(emp.empId)}
+                                        className="w-4 h-4 rounded border-slate-300 text-violet-600 focus:ring-violet-400"
+                                    />
+                                    <span className={`w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${empAvatarColor(emp.empId)}`}>
+                                        {empInitials(emp)}
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                        <p className="text-sm font-semibold text-slate-800 truncate">
+                                            {emp.firstName} {emp.lastName}
+                                        </p>
+                                        <p className="text-[11px] text-slate-400 truncate">
+                                            {emp.empCode}{emp.deptName ? ` · ${emp.deptName}` : ""}
+                                        </p>
+                                    </div>
+                                </label>
+                            );
+                        })
+                    )}
+                </div>
+
+                <div className="px-3 py-2 text-[11px] text-slate-500 bg-slate-50 border-t border-slate-200">
+                    {selEmps.length} selected
+                </div>
+            </div>
+        );
+    };
+
     return (
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
             {/* Create form */}
@@ -532,7 +702,7 @@ function AnnouncementsManageTab({ onChanged }) {
                         </div>
                         <div>
                             <h2 className="font-bold text-slate-800 text-sm">New Announcement</h2>
-                            <p className="text-[11px] text-slate-400">Visible to all employees instantly</p>
+                            <p className="text-[11px] text-slate-400">Send to everyone, selected people or departments</p>
                         </div>
                     </div>
 
@@ -556,6 +726,42 @@ function AnnouncementsManageTab({ onChanged }) {
                             rows={5}
                             className="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-amber-300/50 focus:border-amber-300 transition"
                         />
+                    </div>
+
+                    <div>
+                        <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1 block">Send To</label>
+                        <select
+                            value={audience}
+                            onChange={(e) => { setAudience(e.target.value); setSelEmps([]); setSelDepts([]); setEmpSearch(""); }}
+                            className="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-300/50"
+                        >
+                            <option value="all">All Employees</option>
+                            <option value="employees">Selected Employees</option>
+                            <option value="departments">Department wise</option>
+                        </select>
+
+                        {audience === "employees" && renderEmployeePicker()}
+
+                        {audience === "departments" && (
+                            <div className="mt-2 grid grid-cols-2 gap-2 max-h-48 overflow-y-auto">
+                                {departments.map((d) => (
+                                    <label key={d.deptId} className="flex items-center gap-2 text-sm text-slate-700">
+                                        <input
+                                            type="checkbox"
+                                            checked={selDepts.includes(d.deptId)}
+                                            onChange={(e) =>
+                                                setSelDepts((prev) =>
+                                                    e.target.checked
+                                                        ? [...prev, d.deptId]
+                                                        : prev.filter((x) => x !== d.deptId)
+                                                )
+                                            }
+                                        />
+                                        {d.departmentName}
+                                    </label>
+                                ))}
+                            </div>
+                        )}
                     </div>
 
                     <div className="flex items-center justify-between gap-3 pt-1">
@@ -612,12 +818,7 @@ function AnnouncementsManageTab({ onChanged }) {
                                 const id = a.AnnouncementId ?? a.announcementId;
                                 const active = a.IsActive ?? a.isActive;
                                 const priorityVal = a.Priority ?? a.priority ?? "Normal";
-                                const PRIORITY_STYLES = {
-                                    Normal: "bg-slate-100 text-slate-600 ring-slate-500/20",
-                                    Important: "bg-amber-50 text-amber-700 ring-amber-600/20",
-                                    Urgent: "bg-rose-50 text-rose-700 ring-rose-600/20",
-                                };
-                                const PRIORITY_DOT = { Normal: "bg-slate-400", Important: "bg-amber-500", Urgent: "bg-rose-500" };
+                                const target = a.TargetSummary ?? a.targetSummary ?? "All Employees";
                                 return (
                                     <div key={id} className={`px-5 sm:px-6 py-4 flex items-start gap-3 transition-colors ${!active ? "opacity-50" : "hover:bg-slate-50/60"}`}>
                                         <span className={`shrink-0 w-2 h-2 rounded-full mt-2 ${PRIORITY_DOT[priorityVal]}`} />
@@ -632,6 +833,7 @@ function AnnouncementsManageTab({ onChanged }) {
                                                 )}
                                             </div>
                                             <p className="text-xs text-slate-500 mt-1 line-clamp-2">{a.Message ?? a.message}</p>
+                                            <p className="text-[11px] text-violet-600 font-semibold mt-1">To: {target}</p>
                                             <div className="flex items-center gap-1.5 mt-2 text-[11px] text-slate-400">
                                                 <i className="fa-solid fa-user-tie text-[10px]" />
                                                 <span>{a.CreatedByName ?? a.createdByName}</span>

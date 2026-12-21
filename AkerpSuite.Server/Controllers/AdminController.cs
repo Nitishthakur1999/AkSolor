@@ -19,7 +19,7 @@ namespace AkerpSuite.Server.Controllers
     public class AdminController : ControllerBase
     {
         private readonly IAdminService _service;
-       
+
         public AdminController(IAdminService service)
         {
             _service = service;
@@ -677,7 +677,7 @@ namespace AkerpSuite.Server.Controllers
 
         // GET api/leave/allocation/5?year=2026
         [HttpGet("allocation/{employeeId}")]
-        [RequirePermission("LeaveBalance", "View")]     
+        [RequirePermission("LeaveBalance", "View")]
         public async Task<IActionResult> GetLeaveAllocation(int employeeId, [FromQuery] int? year)
         {
             var data = await _service.GetLeaveAllocationByEmployeeAsync(employeeId, year ?? DateTime.Now.Year);
@@ -789,7 +789,7 @@ namespace AkerpSuite.Server.Controllers
 
                 return Ok(new { Success = true, Message = $"Leave request {request.Status} successfully" });
             }
-            catch (InvalidOperationException ex) 
+            catch (InvalidOperationException ex)
             {
                 return BadRequest(new { Success = false, Message = ex.Message });
             }
@@ -1562,6 +1562,72 @@ namespace AkerpSuite.Server.Controllers
 
         #endregion
 
+        //#region Announcements
+
+        //// POST api/admin/announcements
+        //[HttpPost("announcements")]
+        //[RequirePermission("Announcement", "Create")]
+        //public async Task<IActionResult> CreateAnnouncement([FromBody] AnnouncementCreateDto request)
+        //{
+        //    if (!User.TryGetEmpId(out int createdBy))
+        //        return Unauthorized(new { Success = false, Message = "Invalid token — emp_id missing" });
+
+        //    var createdByName = User.Identity?.Name ?? User.FindFirst(ClaimTypes.Name)?.Value ?? "Admin";
+
+        //    var id = await _service.CreateAnnouncementAsync(request, createdBy, createdByName);
+        //    return Ok(new { Success = true, Message = "Announcement published successfully", Data = new { AnnouncementId = id } });
+        //}
+
+        //// GET api/admin/announcements/active  (employee dashboard feed)
+        //[HttpGet("announcements/active")]
+        //[Authorize]
+        //public async Task<IActionResult> GetActiveAnnouncements()
+        //{
+        //    if (!User.TryGetEmpId(out int empId))
+        //        return Unauthorized(new { Success = false, Message = "Invalid token — emp_id missing" });
+
+        //    var data = await _service.GetActiveAnnouncementsAsync(empId);
+        //    return Ok(new { Success = true, Data = data });
+        //}
+
+        //// PUT api/admin/announcements/{id}/read
+        //[HttpPut("announcements/{id}/read")]
+        //[Authorize]
+        //public async Task<IActionResult> MarkAnnouncementRead(int id)
+        //{
+        //    if (!User.TryGetEmpId(out int empId))
+        //        return Unauthorized(new { Success = false, Message = "Invalid token — emp_id missing" });
+
+        //    await _service.MarkAnnouncementReadAsync(id, empId);
+        //    return Ok(new { Success = true, Message = "Marked as read" });
+        //}
+
+        //// GET api/admin/announcements  (CMD manage view — active + deleted history)
+        //[HttpGet("announcements")]
+        //[RequirePermission("Announcement", "ViewAll")]
+        //public async Task<IActionResult> GetAllAnnouncements()
+        //{
+        //    if (!User.TryGetEmpId(out int createdBy))
+        //        return Unauthorized(new { Success = false, Message = "Invalid token — emp_id missing" });
+
+        //    var data = await _service.GetAllAnnouncementsAsync(createdBy);
+        //    return Ok(new { Success = true, Data = data });
+        //}
+
+        //// DELETE api/admin/announcements/{id}
+        //[HttpDelete("announcements/{id}")]
+        //[RequirePermission("Announcement", "Delete")]
+        //public async Task<IActionResult> DeleteAnnouncement(int id)
+        //{
+        //    var deleted = await _service.DeleteAnnouncementAsync(id);
+        //    if (!deleted)
+        //        return NotFound(new { Success = false, Message = "Announcement not found" });
+
+        //    return Ok(new { Success = true, Message = "Announcement deleted successfully" });
+        //}
+
+        //#endregion
+
         #region Announcements
 
         // POST api/admin/announcements
@@ -1569,16 +1635,33 @@ namespace AkerpSuite.Server.Controllers
         [RequirePermission("Announcement", "Create")]
         public async Task<IActionResult> CreateAnnouncement([FromBody] AnnouncementCreateDto request)
         {
+            if (!ModelState.IsValid)
+                return BadRequest(new { Success = false, Message = "Invalid request" });
+
             if (!User.TryGetEmpId(out int createdBy))
                 return Unauthorized(new { Success = false, Message = "Invalid token — emp_id missing" });
 
-            var createdByName = User.Identity?.Name ?? User.FindFirst(ClaimTypes.Name)?.Value ?? "Admin";
+            var createdByName = User.Identity?.Name
+                ?? User.FindFirst(ClaimTypes.Name)?.Value
+                ?? "Admin";
 
-            var id = await _service.CreateAnnouncementAsync(request, createdBy, createdByName);
-            return Ok(new { Success = true, Message = "Announcement published successfully", Data = new { AnnouncementId = id } });
+            try
+            {
+                var id = await _service.CreateAnnouncementAsync(request, createdBy, createdByName);
+                return Ok(new
+                {
+                    Success = true,
+                    Message = "Announcement published successfully",
+                    Data = new { AnnouncementId = id }
+                });
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { Success = false, Message = ex.Message });
+            }
         }
 
-        // GET api/admin/announcements/active  (employee dashboard feed)
+        // GET api/admin/announcements/active  
         [HttpGet("announcements/active")]
         [Authorize]
         public async Task<IActionResult> GetActiveAnnouncements()
@@ -1602,7 +1685,7 @@ namespace AkerpSuite.Server.Controllers
             return Ok(new { Success = true, Message = "Marked as read" });
         }
 
-        // GET api/admin/announcements  (CMD manage view — active + deleted history)
+        // GET api/admin/announcements  
         [HttpGet("announcements")]
         [RequirePermission("Announcement", "ViewAll")]
         public async Task<IActionResult> GetAllAnnouncements()
@@ -1627,6 +1710,5 @@ namespace AkerpSuite.Server.Controllers
         }
 
         #endregion
-
     }
 }

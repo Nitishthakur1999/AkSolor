@@ -534,10 +534,17 @@ namespace AkerpSuite.Server.DTOs.Role
         public decimal SundayCompOffUsed { get; set; }
         public decimal SundayDue { get; set; }
     }
+    public class AnnouncementTargetDto
+    {
+        public string Type { get; set; } = "Employee";   
+        public int Id { get; set; }
+    }
+
     public class AnnouncementCreateDto
     {
-        public string Title { get; set; }
-        public string Message { get; set; }
-        public string Priority { get; set; } = "Normal"; 
+        public string Title { get; set; } = string.Empty;
+        public string Message { get; set; } = string.Empty;
+        public string Priority { get; set; } = "Normal";
+        public List<AnnouncementTargetDto>? Targets { get; set; }
     }
 }
