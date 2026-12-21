@@ -879,6 +879,18 @@ namespace AkerpSuite.Server.Repositories
             commandType: CommandType.StoredProcedure,
             commandTimeout: 120) ?? string.Empty;
         }
+        public async Task<int> AutoMarkHalfDayAsync(DateTime fromDate, DateTime toDate)
+        {
+            using var connection = _context.CreateConnection();
+            var parameters = new DynamicParameters();
+            parameters.Add("p_from", fromDate.Date);
+            parameters.Add("p_to", toDate.Date);
+
+            return await connection.ExecuteScalarAsync<int>(
+                "sp_attendance_auto_halfday", parameters,
+                commandType: CommandType.StoredProcedure,
+                commandTimeout: 120);
+        }
 
         public async Task<IEnumerable<AttendanceSummaryResponseDto>> GetSummaryAsync(
             int? empId, int? month, int? year)
@@ -2193,54 +2205,6 @@ namespace AkerpSuite.Server.Repositories
 
         #endregion
 
-        //#region Announcements
-        //public async Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName)
-        //{
-        //    using var conn = _context.CreateConnection();
-        //    return await conn.ExecuteScalarAsync<int>(
-        //        "sp_Announcement_Create",
-        //        new { p_Title = title, p_Message = message, p_Priority = priority, p_CreatedBy = createdBy, p_CreatedByName = createdByName },
-        //        commandType: CommandType.StoredProcedure);
-        //}
-
-        //public async Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId)
-        //{
-        //    using var conn = _context.CreateConnection();
-        //    return await conn.QueryAsync<AnnouncementResponseDto>(
-        //        "sp_Announcement_GetActive",
-        //        new { p_EmployeeId = employeeId },
-        //        commandType: CommandType.StoredProcedure);
-        //}
-
-        //public async Task MarkAnnouncementReadAsync(int announcementId, int employeeId)
-        //{
-        //    using var conn = _context.CreateConnection();
-        //    await conn.ExecuteAsync(
-        //        "sp_Announcement_MarkRead",
-        //        new { p_AnnouncementId = announcementId, p_EmployeeId = employeeId },
-        //        commandType: CommandType.StoredProcedure);
-        //}
-
-        //public async Task<IEnumerable<AnnouncementManageDto>> GetAllAnnouncementsAsync(int createdBy)
-        //{
-        //    using var conn = _context.CreateConnection();
-        //    return await conn.QueryAsync<AnnouncementManageDto>(
-        //        "sp_Announcement_GetAll",
-        //        new { p_CreatedBy = createdBy },
-        //        commandType: CommandType.StoredProcedure);
-        //}
-
-        //public async Task<bool> DeleteAnnouncementAsync(int announcementId)
-        //{
-        //    using var conn = _context.CreateConnection();
-        //    var updated = await conn.ExecuteScalarAsync<int>(
-        //        "sp_Announcement_Delete",
-        //        new { p_AnnouncementId = announcementId },
-        //        commandType: CommandType.StoredProcedure);
-        //    return updated > 0;
-        //}
-        //#endregion
-
         #region Announcements
         public async Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName, List<AnnouncementTargetDto> targets)
         {
@@ -2301,6 +2265,15 @@ namespace AkerpSuite.Server.Repositories
                 commandType: CommandType.StoredProcedure);
             return updated > 0;
         }
+        // Birthday Announcements
+        public async Task<IEnumerable<BirthdayDto>> GetTodayBirthdaysAsync()
+        {
+            using var conn = _context.CreateConnection();
+            return await conn.QueryAsync<BirthdayDto>(
+                "sp_GetTodayBirthdays",
+                commandType: CommandType.StoredProcedure);
+        }
+
         #endregion
 
     }

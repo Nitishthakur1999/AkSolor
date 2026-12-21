@@ -804,11 +804,12 @@ export default function Attendance() {
         }
     };
 
-    const handleLateApprovalAction = async (requestId: any, statusAction: string) => {
+        const handleLateApprovalAction = async (requestId: any, statusAction: string) => {
         if (!isAdminLevel) {
             showToast("You don't have permission to approve or reject attendance.", "error");
             return;
         }
+        if (statusAction === "Rejected" && !window.confirm("Reject karne par employee Absent mark ho jayega. Continue?")) return;
         try {
             const approvedBy = user?.userId ?? user?.UserId ?? 1;
             const res = await adminService.updateRegStatus(requestId, statusAction, approvedBy);
@@ -1624,7 +1625,7 @@ export default function Attendance() {
                                         <td className="px-6 py-4 text-[13px] text-slate-500 max-w-[200px] truncate" title={log.checkOutLocationAddress || ""}>
                                             {log.checkOutLocationAddress ? log.checkOutLocationAddress : log.checkOutLatitude && log.checkOutLongitude ? `${Number(log.checkOutLatitude).toFixed(5)}, ${Number(log.checkOutLongitude).toFixed(5)}` : <span className="text-slate-300">—</span>}
                                         </td>
-                                        <td className="px-6 py-4">
+                                         <td className="px-6 py-4" title={log.remarks || ""}>
                                             <StatusBadge status={log.status} />
                                         </td>
                                         <td className="px-6 py-4">

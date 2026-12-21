@@ -88,6 +88,50 @@ function QuickLinks() {
     );
 }
 
+// ─── Birthday widget (aaj ke birthdays, automatic) ─────────────────────────
+function BirthdayWidget({ birthdays }) {
+    if (!birthdays || birthdays.length === 0) return null;
+
+    return (
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-4 sm:p-5">
+            <div className="flex items-center gap-2 mb-3">
+                <span className="w-7 h-7 rounded-lg bg-pink-50 flex items-center justify-center text-sm">🎂</span>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Today's Birthdays</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {birthdays.map((b) => {
+                    const id = b.empId ?? b.EmpId;
+                    const name = b.fullName ?? b.FullName;
+                    const dept = b.deptName ?? b.DeptName;
+                    const age = b.age ?? b.Age;
+                    return (
+                        <div
+                            key={id}
+                            className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-gradient-to-r from-pink-50 to-amber-50 border border-pink-100"
+                        >
+                            <span className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-bold ${empAvatarColor(id)}`}>
+                                {String(name || "")
+                                    .split(" ")
+                                    .map((w) => w[0])
+                                    .slice(0, 2)
+                                    .join("")
+                                    .toUpperCase()}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                                <p className="text-sm font-semibold text-slate-800 truncate">{name}</p>
+                                <p className="text-[11px] text-slate-500 truncate">
+                                    {dept ? `${dept} · ` : ""}{age} years
+                                </p>
+                            </div>
+                            <span className="text-lg">🎉</span>
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
 export default function Dashboard() {
     const navigate = useNavigate();
     const [cards, setCards] = useState([]);
@@ -108,6 +152,9 @@ export default function Dashboard() {
 
     // announcement state (widget, all users)
     const [announcements, setAnnouncements] = useState([]);
+
+    // birthday state (automatic, aaj ke birthdays)
+    const [birthdays, setBirthdays] = useState([]);
 
     // dashboard tab state
     const [activeTab, setActiveTab] = useState("overview"); // "overview" | "announcements"
@@ -181,6 +228,16 @@ export default function Dashboard() {
         loadAnnouncements();
         const interval = setInterval(loadAnnouncements, 15000);
         return () => clearInterval(interval);
+    }, []);
+
+    // birthdays: page load par ek baar (permission nahi hogi to 403, widget nahi dikhega)
+    useEffect(() => {
+        adminService
+            .getTodayBirthdays()
+            .then((res) => {
+                if (res.Success || res.success) setBirthdays(res.Data || res.data || []);
+            })
+            .catch((err) => console.error("Birthdays load failed:", err));
     }, []);
 
     const loadNotifications = async () => {
@@ -418,6 +475,9 @@ export default function Dashboard() {
                 <>
                     {/* ── Quick access links ── */}
                     <QuickLinks />
+
+                    {/* ── Birthdays (automatic, aaj ke) ── */}
+                    <BirthdayWidget birthdays={birthdays} />
 
                     {/* ── Announcements widget (everyone) ── */}
                     {announcements.length > 0 && (

@@ -651,6 +651,17 @@ namespace AkerpSuite.Server.Services
                 LateArrivals = lateArrivals
             };
         }
+        public async Task<int> AutoMarkHalfDayAsync(DateTime fromDate, DateTime toDate)
+        {
+            if (fromDate.Date > toDate.Date)
+                throw new InvalidOperationException("From date cannot be after To date.");
+
+            if (toDate.Date >= DateTime.Today)
+                throw new InvalidOperationException("Today or future dates cannot be processed.");
+
+            return await _repository.AutoMarkHalfDayAsync(fromDate, toDate);
+        }
+
         #endregion
 
         #region Leave Types
@@ -1778,34 +1789,6 @@ namespace AkerpSuite.Server.Services
 
         #endregion
 
-        //#region Announcements
-        //public async Task<int> CreateAnnouncementAsync(AnnouncementCreateDto request, int createdBy, string createdByName)
-        //{
-        //    if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Message))
-        //        throw new ArgumentException("Title and message are required.");
-
-        //    var validPriorities = new[] { "Normal", "Important", "Urgent" };
-        //    if (!validPriorities.Contains(request.Priority))
-        //        request.Priority = "Normal";
-
-        //    return await _repository.CreateAnnouncementAsync(
-        //        request.Title.Trim(), request.Message.Trim(), request.Priority, createdBy, createdByName);
-        //}
-
-        //public Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId)
-        //    => _repository.GetActiveAnnouncementsAsync(employeeId);
-
-        //public Task MarkAnnouncementReadAsync(int announcementId, int employeeId)
-        //    => _repository.MarkAnnouncementReadAsync(announcementId, employeeId);
-
-        //public Task<IEnumerable<AnnouncementManageDto>> GetAllAnnouncementsAsync(int createdBy)
-        //    => _repository.GetAllAnnouncementsAsync(createdBy);
-
-        //public Task<bool> DeleteAnnouncementAsync(int announcementId)
-        //    => _repository.DeleteAnnouncementAsync(announcementId);
-        //#endregion
-
-
         #region Announcements
         public async Task<int> CreateAnnouncementAsync(AnnouncementCreateDto request, int createdBy, string createdByName)
         {
@@ -1849,6 +1832,11 @@ namespace AkerpSuite.Server.Services
 
         public Task<bool> DeleteAnnouncementAsync(int announcementId)
             => _repository.DeleteAnnouncementAsync(announcementId);
+
+        // Birthday Announcements
+        public Task<IEnumerable<BirthdayDto>> GetTodayBirthdaysAsync()
+            => _repository.GetTodayBirthdaysAsync();
+
         #endregion
     }
 }

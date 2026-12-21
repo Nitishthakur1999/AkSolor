@@ -81,11 +81,11 @@ namespace AkerpSuite.Server.Repositories
         Task<IEnumerable<AttendanceResponseDto>> GetAttendanceByEmpAsync(int empId, DateTime? fromDate, DateTime? toDate);
         Task<IEnumerable<AttendanceResponseDto>> GetAllAttendanceAsync(int? empId, DateTime? attDate, string? status, DateTime? fromDate, DateTime? toDate);
         Task<int> CreateRegRequestAsync(AttendanceRegRequestDto request);
-        //  Task<IEnumerable<AttendanceRegResponseDto>> GetAllRegRequestsAsync(int? empId, string? status);
         Task<IEnumerable<AttendanceRegResponseDto>> GetAllRegRequestsAsync(int? empId, string? status, string? requestType);
         Task<bool> RegActionAsync(int requestId, string status, int approvedBy);
         Task<int> GenerateSummaryAsync(int empId, int month, int year);
         Task<string> GenerateAllSummariesAsync(int month, int year);
+        Task<int> AutoMarkHalfDayAsync(DateTime fromDate, DateTime toDate);
         Task<IEnumerable<AttendanceSummaryResponseDto>> GetSummaryAsync(int? empId, int? month, int? year);
 
         #endregion
@@ -259,21 +259,15 @@ namespace AkerpSuite.Server.Repositories
         Task<IEnumerable<MonthlyAttendanceReportDto>> GetMonthlyAttendanceReportAsync(int month, int year, int? empId);
         #endregion
 
-        //#region Announcements
-        //Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName);
-        //Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId);
-        //Task MarkAnnouncementReadAsync(int announcementId, int employeeId);
-        //Task<IEnumerable<AnnouncementManageDto>> GetAllAnnouncementsAsync(int createdBy);
-        //Task<bool> DeleteAnnouncementAsync(int announcementId);
-
-        //#endregion
-
         #region Announcements
         Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName, List<AnnouncementTargetDto> targets);
         Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId);
         Task MarkAnnouncementReadAsync(int announcementId, int employeeId);
         Task<IEnumerable<AnnouncementManageDto>> GetAllAnnouncementsAsync(int createdBy);
         Task<bool> DeleteAnnouncementAsync(int announcementId);
+
+        // Birthday Announcements
+        Task<IEnumerable<BirthdayDto>> GetTodayBirthdaysAsync();
         #endregion
 
     }

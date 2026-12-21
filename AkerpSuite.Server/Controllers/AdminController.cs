@@ -584,6 +584,28 @@ namespace AkerpSuite.Server.Controllers
             return Ok(new { Success = true, Data = data });
         }
 
+        // POST api/admin/attendance/auto-halfday/run?fromDate=2026-12-01&toDate=2026-12-20
+        [HttpPost("attendance/auto-halfday/run")]
+        [RequirePermission("Attendance", "Manage")]
+        public async Task<IActionResult> RunAutoHalfDay([FromQuery] DateTime fromDate, [FromQuery] DateTime toDate)
+        {
+            try
+            {
+                var count = await _service.AutoMarkHalfDayAsync(fromDate, toDate);
+                return Ok(new
+                {
+                    Success = true,
+                    Message = $"{count} attendance record(s) marked as Half-Day",
+                    AffectedRows = count
+                });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { Success = false, Message = ex.Message });
+            }
+        }
+        
+
         [HttpGet("sunday-holiday-status")]
         [RequirePermission("Attendance", "View")]
         public async Task<IActionResult> GetSundayHolidayStatus([FromQuery] int month, [FromQuery] int year)
@@ -1562,72 +1584,6 @@ namespace AkerpSuite.Server.Controllers
 
         #endregion
 
-        //#region Announcements
-
-        //// POST api/admin/announcements
-        //[HttpPost("announcements")]
-        //[RequirePermission("Announcement", "Create")]
-        //public async Task<IActionResult> CreateAnnouncement([FromBody] AnnouncementCreateDto request)
-        //{
-        //    if (!User.TryGetEmpId(out int createdBy))
-        //        return Unauthorized(new { Success = false, Message = "Invalid token — emp_id missing" });
-
-        //    var createdByName = User.Identity?.Name ?? User.FindFirst(ClaimTypes.Name)?.Value ?? "Admin";
-
-        //    var id = await _service.CreateAnnouncementAsync(request, createdBy, createdByName);
-        //    return Ok(new { Success = true, Message = "Announcement published successfully", Data = new { AnnouncementId = id } });
-        //}
-
-        //// GET api/admin/announcements/active  (employee dashboard feed)
-        //[HttpGet("announcements/active")]
-        //[Authorize]
-        //public async Task<IActionResult> GetActiveAnnouncements()
-        //{
-        //    if (!User.TryGetEmpId(out int empId))
-        //        return Unauthorized(new { Success = false, Message = "Invalid token — emp_id missing" });
-
-        //    var data = await _service.GetActiveAnnouncementsAsync(empId);
-        //    return Ok(new { Success = true, Data = data });
-        //}
-
-        //// PUT api/admin/announcements/{id}/read
-        //[HttpPut("announcements/{id}/read")]
-        //[Authorize]
-        //public async Task<IActionResult> MarkAnnouncementRead(int id)
-        //{
-        //    if (!User.TryGetEmpId(out int empId))
-        //        return Unauthorized(new { Success = false, Message = "Invalid token — emp_id missing" });
-
-        //    await _service.MarkAnnouncementReadAsync(id, empId);
-        //    return Ok(new { Success = true, Message = "Marked as read" });
-        //}
-
-        //// GET api/admin/announcements  (CMD manage view — active + deleted history)
-        //[HttpGet("announcements")]
-        //[RequirePermission("Announcement", "ViewAll")]
-        //public async Task<IActionResult> GetAllAnnouncements()
-        //{
-        //    if (!User.TryGetEmpId(out int createdBy))
-        //        return Unauthorized(new { Success = false, Message = "Invalid token — emp_id missing" });
-
-        //    var data = await _service.GetAllAnnouncementsAsync(createdBy);
-        //    return Ok(new { Success = true, Data = data });
-        //}
-
-        //// DELETE api/admin/announcements/{id}
-        //[HttpDelete("announcements/{id}")]
-        //[RequirePermission("Announcement", "Delete")]
-        //public async Task<IActionResult> DeleteAnnouncement(int id)
-        //{
-        //    var deleted = await _service.DeleteAnnouncementAsync(id);
-        //    if (!deleted)
-        //        return NotFound(new { Success = false, Message = "Announcement not found" });
-
-        //    return Ok(new { Success = true, Message = "Announcement deleted successfully" });
-        //}
-
-        //#endregion
-
         #region Announcements
 
         // POST api/admin/announcements
@@ -1709,6 +1665,18 @@ namespace AkerpSuite.Server.Controllers
             return Ok(new { Success = true, Message = "Announcement deleted successfully" });
         }
 
+        // Birthday Announcements
+
+        // GET api/admin/birthdays/today
+        [HttpGet("birthdays/today")]
+        [RequirePermission("Birthday", "View")]
+        public async Task<IActionResult> GetTodayBirthdays()
+        {
+            var data = await _service.GetTodayBirthdaysAsync();
+            return Ok(new { Success = true, Data = data });
+        }
+
         #endregion
+
     }
 }

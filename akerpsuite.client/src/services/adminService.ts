@@ -119,6 +119,9 @@ export const adminService = {
     getAllAnnouncements: () => apiCall(`${API_BASE}/announcements`),
     deleteAnnouncement: (id?: any) => apiCall(`${API_BASE}/announcements/${id}`, "DELETE"),
 
+    // 1d. Birthdays — 
+    getTodayBirthdays: () => apiCall(`${API_BASE}/birthdays/today`),
+
     // 2. Roles
     getRoles: () => apiCall(`${API_BASE}/getallroles`),
     createRole: (data?: any) => apiCall(`${API_BASE}/creteroles`, "POST", data),

@@ -663,6 +663,15 @@ namespace AkerpSuite.Server.DTOs.Role
         public DateTime? DeletedAt { get; set; }
         public string? TargetSummary { get; set; }
     }
+    public class BirthdayDto
+    {
+        public int EmpId { get; set; }
+        public string EmpCode { get; set; } = string.Empty;
+        public string FullName { get; set; } = string.Empty;
+        public string? DeptName { get; set; }
+        public DateTime DateOfBirth { get; set; }
+        public int Age { get; set; }
+    }
 
 }
 
