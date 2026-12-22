@@ -1,12 +1,14 @@
 import { useState, useEffect, useRef } from "react";
 import * as XLSX from "xlsx";
 import { adminService } from "@/services/adminService";
+import EmployeeSingleReport from "./employeesinglereport";
 
 const TABS = [
     { key: "employees", label: "Employee Report", icon: "fa-solid fa-users-viewfinder" },
     { key: "attendance", label: "Attendance Report", icon: "fa-solid fa-user-check" },
     { key: "leave", label: "Leave Report", icon: "fa-solid fa-calendar-minus" },
     { key: "payroll", label: "Payroll Report", icon: "fa-solid fa-file-invoice-dollar" },
+    { key: "single", label: "Employee Single Report", icon: "fa-solid fa-id-card" },
 ];
 
 const ATTENDANCE_STATUS = ["Present", "Absent", "Half-Day", "Holiday", "WeekOff", "Leave"];
@@ -114,6 +116,12 @@ export default function ReportsPage({ initialTab = "employees" }) {
         const requestId = ++requestIdRef.current;
         setLoading(true);
         setError(null);
+
+        // Single report loads its own data
+        if (tab === "single") {
+            setLoading(false);
+            return;
+        }
 
         try {
             let res;
@@ -585,6 +593,10 @@ export default function ReportsPage({ initialTab = "employees" }) {
 
                 <div className="p-5 sm:p-6 min-h-[400px]">
 
+                    {activeTab === "single" ? (
+                        <EmployeeSingleReport onPrint={() => window.print()} />
+                    ) : (
+                    <>
                     {/* ── Controls: Search + Filters + Apply + Exports ── */}
                     <div className="flex flex-col xl:flex-row gap-5 mb-6 print:hidden">
 
@@ -699,6 +711,8 @@ export default function ReportsPage({ initialTab = "employees" }) {
                                 </button>
                             </div>
                         </div>
+                    )}
+                    </>
                     )}
                 </div>
             </div>

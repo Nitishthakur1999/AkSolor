@@ -1,4 +1,5 @@
-﻿using AkerpSuite.Server.DTOs.Hr;
+﻿using AkerpSuite.Server.Constants;
+using AkerpSuite.Server.DTOs.Hr;
 using AkerpSuite.Server.Helpers;
 using AkerpSuite.Server.Repositories;
 using Microsoft.Extensions.Logging;
@@ -12,6 +13,7 @@ namespace AkerpSuite.Server.Services
         private readonly ILogger<HRService> _logger;
         private readonly IEmailService _emailService;
         private readonly IConfiguration _configuration;
+        private readonly IAdminRepositories _adminRepository;
         private const string DocumentFolder = "EmployeeDocuments";
 
         public HRService(
@@ -19,13 +21,15 @@ namespace AkerpSuite.Server.Services
             FileUploadHelper fileUploadHelper,
             ILogger<HRService> logger,
             IEmailService emailService,
-            IConfiguration configuration)
+            IConfiguration configuration,
+            IAdminRepositories adminRepository)
         {
             _repository = repository;
             _fileUploadHelper = fileUploadHelper;
             _logger = logger;
             _emailService = emailService;
             _configuration = configuration;
+            _adminRepository = adminRepository;
         }
 
         private void PrepareShortLeave(SelfLeaveRequestDto request)
@@ -469,7 +473,7 @@ namespace AkerpSuite.Server.Services
         public Task<IEnumerable<SalesLeadResponseDto>> SearchLeadsAsync(SalesLeadSearchRequestDto filter) =>
             _repository.SearchLeadsAsync(filter);
         public async Task<bool> DeleteLeadAsync(int leadId) => await _repository.DeleteLeadAsync(leadId);
-        
+
         // ---------------- Followups ----------------
 
         public Task<int> CreateFollowupAsync(SalesFollowupRequestDto request) =>
@@ -543,7 +547,7 @@ namespace AkerpSuite.Server.Services
         public Task<IEnumerable<SalesDocumentResponseDto>> GetDocumentsByLeadAsync(int leadId) =>
             _repository.GetDocumentsByLeadAsync(leadId);
         public Task<bool> DeleteSalesDocumentAsync(int docId) => _repository.DeleteSalesDocumentAsync(docId);
-       
+
         // ---------------- Reminders ----------------
 
         public Task<int> CreateReminderAsync(SalesReminderRequestDto request) =>
@@ -1228,6 +1232,52 @@ namespace AkerpSuite.Server.Services
 
         public Task<IEnumerable<GrnResponseDto>> GetGrnsByPoAsync(int poId) =>
             _repository.GetGrnsByPoAsync(poId);
+
+        #endregion
+
+        #region Report Access
+
+        public async Task<bool> CanViewEmployeeAsync(int viewerEmpId, string viewerRole, int targetEmpId)
+        {
+            if (viewerEmpId == targetEmpId) return true;
+            if (string.IsNullOrWhiteSpace(viewerRole)) return false;
+
+            var roles = (await _adminRepository.GetRolesAsync()).ToList();
+            var emp = await _adminRepository.GetEmployeeByIdAsync(targetEmpId);
+            if (emp == null || emp.RoleId == null) return false;
+
+            var targetRoleName = roles.FirstOrDefault(r => r.RoleId == emp.RoleId)?.RoleName;
+            if (string.IsNullOrEmpty(targetRoleName)) return false;
+
+            // CMD ka data kisi ko view nahi hota
+            if (string.Equals(targetRoleName, Roles.CMD, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var viewerRoleData = roles.FirstOrDefault(r =>
+                string.Equals(r.RoleName, viewerRole, StringComparison.OrdinalIgnoreCase));
+
+            return Roles.CanView(viewerRoleData?.IsCmdEqual ?? false, viewerRole, targetRoleName);
+        }
+
+        public async Task<HashSet<int>> GetViewableEmployeeIdsAsync(int viewerEmpId, string viewerRole)
+        {
+            var employees = await _adminRepository.GetAllEmployeesAsync(null, null, null, null);
+            var roles = (await _adminRepository.GetRolesAsync()).ToList();
+
+            var viewerRoleData = roles.FirstOrDefault(r =>
+                string.Equals(r.RoleName, viewerRole, StringComparison.OrdinalIgnoreCase));
+            bool viewerIsCmdEqual = viewerRoleData?.IsCmdEqual ?? false;
+
+            var roleNameById = roles.ToDictionary(r => r.RoleId, r => r.RoleName);
+
+            return employees
+                .Where(e => e.RoleId != null
+                    && roleNameById.TryGetValue(e.RoleId.Value, out var name)
+                    && !string.Equals(name, Roles.CMD, StringComparison.OrdinalIgnoreCase)
+                    && (e.EmpId == viewerEmpId || Roles.CanView(viewerIsCmdEqual, viewerRole, name)))
+                .Select(e => e.EmpId)
+                .ToHashSet();
+        }
 
         #endregion
 

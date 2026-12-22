@@ -261,5 +261,11 @@ namespace AkerpSuite.Server.Services
         Task<IEnumerable<GrnResponseDto>> GetGrnsByPoAsync(int poId);
         #endregion
 
+        #region Report Access
+        Task<bool> CanViewEmployeeAsync(int viewerEmpId, string viewerRole, int targetEmpId);
+        Task<HashSet<int>> GetViewableEmployeeIdsAsync(int viewerEmpId, string viewerRole);
+        
+        #endregion
+
     }
 }

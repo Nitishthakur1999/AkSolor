@@ -25,6 +25,10 @@ namespace AkerpSuite.Server.Controllers
             _adminService = adminService;
         }
 
+        private int CurrentEmpId => User.GetEmpId();
+        private string CurrentRole => User.GetRole();
+
+
         #region HR – Employee Documents (Upload/Update/Delete)
 
         [HttpPost("document/upload")]
@@ -365,7 +369,10 @@ namespace AkerpSuite.Server.Controllers
             return Ok(ApiResponseDto<IEnumerable<AkerpSuite.Server.DTOs.Hr.EmployeeBankDetailResponseDto>>.Ok(result));
         }
 
-        // Employee Report
+        #endregion
+
+        #region  Employee Report
+
         [HttpGet("employees")]
         [RequirePermission("Report", "View")]
         public async Task<IActionResult> GetEmployeeReport(
@@ -390,8 +397,20 @@ namespace AkerpSuite.Server.Controllers
             [FromQuery] DateTime? fromDate,
             [FromQuery] DateTime? toDate)
         {
-            var data = await _adminService.GetAllAttendanceAsync(empId, attDate, status, fromDate, toDate);
-            return Ok(new { Success = true, Data = data });
+            if (empId.HasValue)
+            {
+                if (!await _service.CanViewEmployeeAsync(CurrentEmpId, CurrentRole, empId.Value))
+                    return StatusCode(403, new { Success = false, Message = "Access denied." });
+
+                var single = await _adminService.GetAllAttendanceAsync(empId, attDate, status, fromDate, toDate);
+                return Ok(new { Success = true, Data = single });
+            }
+
+            var allowed = await _service.GetViewableEmployeeIdsAsync(CurrentEmpId, CurrentRole);
+            var all = await _adminService.GetAllAttendanceAsync(null, attDate, status, fromDate, toDate);
+            var filtered = all.Where(a => allowed.Contains(a.EmpId));
+
+            return Ok(new { Success = true, Data = filtered });
         }
 
         [HttpGet("leave")]
@@ -402,8 +421,22 @@ namespace AkerpSuite.Server.Controllers
                 [FromQuery] int? month,
                 [FromQuery] int? year)
         {
-            var data = await _adminService.GetAllLeaveRequestsAsync(empId, status, month, year);
-            return Ok(new { Success = true, Data = data });
+            var effectiveYear = year ?? DateTime.Now.Year;
+
+            if (empId.HasValue)
+            {
+                if (!await _service.CanViewEmployeeAsync(CurrentEmpId, CurrentRole, empId.Value))
+                    return StatusCode(403, new { Success = false, Message = "Access denied." });
+
+                var single = await _adminService.GetAllLeaveRequestsAsync(empId, status, month, effectiveYear);
+                return Ok(new { Success = true, Data = single });
+            }
+
+            var allowed = await _service.GetViewableEmployeeIdsAsync(CurrentEmpId, CurrentRole);
+            var all = await _adminService.GetAllLeaveRequestsAsync(null, status, month, effectiveYear);
+            var filtered = all.Where(l => allowed.Contains(l.EmpId));
+
+            return Ok(new { Success = true, Data = filtered });
         }
 
         [HttpGet("payroll")]
@@ -413,8 +446,46 @@ namespace AkerpSuite.Server.Controllers
             [FromQuery] int year,
             [FromQuery] int? empId)
         {
-            var data = await _adminService.GetPayrollDetailsAsync(month, year, empId);
-            return Ok(new { Success = true, Data = data });
+            if (empId.HasValue)
+            {
+                if (!await _service.CanViewEmployeeAsync(CurrentEmpId, CurrentRole, empId.Value))
+                    return StatusCode(403, new { Success = false, Message = "Access denied." });
+
+                var single = await _adminService.GetPayrollDetailsAsync(month, year, empId);
+                return Ok(new { Success = true, Data = single });
+            }
+
+            var allowed = await _service.GetViewableEmployeeIdsAsync(CurrentEmpId, CurrentRole);
+            var all = await _adminService.GetPayrollDetailsAsync(month, year, null);
+            var filtered = all.Where(p => allowed.Contains(p.EmpId));
+
+            return Ok(new { Success = true, Data = filtered });
+        }
+
+        // GET api/hr/employees/{empId}/summary?month=12&year=2026
+        [HttpGet("employees/{empId:int}/summary")]
+        [RequirePermission("EmployeeReport", "View")]
+        public async Task<IActionResult> GetEmployeeSummary(int empId, [FromQuery] int month, [FromQuery] int year)
+        {
+            if (!await _service.CanViewEmployeeAsync(CurrentEmpId, CurrentRole, empId))
+                return StatusCode(403, new { Success = false, Message = "Access denied." });
+
+            var profile = await _adminService.GetEmployeeByIdAsync(empId);
+            if (profile == null)
+                return NotFound(new { Success = false, Message = "Employee not found" });
+
+            var fromDate = new DateTime(year, month, 1);
+            var toDate = fromDate.AddMonths(1).AddDays(-1);
+
+            var attendance = await _adminService.GetAllAttendanceAsync(empId, null, null, fromDate, toDate);
+            var leaves = await _adminService.GetAllLeaveRequestsAsync(empId, null, month, year);
+            var payroll = await _adminService.GetPayrollDetailsAsync(month, year, empId);
+
+            return Ok(new
+            {
+                Success = true,
+                Data = new { Profile = profile, Attendance = attendance, Leaves = leaves, Payroll = payroll }
+            });
         }
 
         #endregion

@@ -309,6 +309,7 @@ export const adminService = {
     getAttendanceReportData: (filters?: any) => apiCall(`${BASE}/api/hr/attendancereport${buildQuery(filters)}`),
     getLeaveReportData: (filters?: any) => apiCall(`${BASE}/api/hr/leave${buildQuery(filters)}`),
     getPayrollReportData: (filters?: any) => apiCall(`${BASE}/api/hr/payroll${buildQuery(filters)}`),
+    getEmployeeSummary: (empId?: any, month?: any, year?: any) => apiCall(`${BASE}/api/hr/employees/${empId}/summary?month=${month}&year=${year}`),
 
     // ── 22. Sales & Lead Pipeline (FULLY ALIGNED WITH C# CONTROLLER) ──────
 

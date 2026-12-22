@@ -108,6 +108,7 @@ const COMPONENT_MAP: Record<string, ReactElement> = {
     "/reports/attendance": <ReportsPage initialTab="attendance" />,
     "/reports/leave": <ReportsPage initialTab="leave" />,
     "/reports/payroll": <ReportsPage initialTab="payroll" />,
+    "/reports/single": <ReportsPage key="single" initialTab="single" />,
 
     // Self-service
     "/self/profile": <MyProfile />,
