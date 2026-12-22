@@ -78,7 +78,6 @@ namespace AkerpSuite.Server.Services
         Task<IEnumerable<AttendanceResponseDto>> GetAttendanceByEmpAsync(int empId, DateTime? fromDate, DateTime? toDate);
         Task<IEnumerable<AttendanceResponseDto>> GetAllAttendanceAsync(int? empId, DateTime? attDate, string? status, DateTime? fromDate, DateTime? toDate);
         Task<int> CreateRegRequestAsync(AttendanceRegRequestDto request);
-        //  Task<IEnumerable<AttendanceRegResponseDto>> GetAllRegRequestsAsync(int? empId, string? status);
         Task<IEnumerable<AttendanceRegResponseDto>> GetAllRegRequestsAsync(int? empId, string? status, string? requestType);
         Task<bool> RegActionAsync(int requestId, string status, int approvedBy);
         Task<int> GenerateSummaryAsync(int empId, int month, int year);

@@ -2206,7 +2206,8 @@ namespace AkerpSuite.Server.Repositories
         #endregion
 
         #region Announcements
-        public async Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName, List<AnnouncementTargetDto> targets)
+
+        public async Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName, List<AnnouncementTargetDto> targets, DateTime? expiresAt)
         {
             using var conn = _context.CreateConnection();
 
@@ -2224,7 +2225,8 @@ namespace AkerpSuite.Server.Repositories
                     p_Priority = priority,
                     p_CreatedBy = createdBy,
                     p_CreatedByName = createdByName,
-                    p_Targets = targetsJson
+                    p_Targets = targetsJson,
+                    p_ExpiresAt = expiresAt
                 },
                 commandType: CommandType.StoredProcedure);
         }

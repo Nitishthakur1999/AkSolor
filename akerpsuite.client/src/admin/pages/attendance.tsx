@@ -153,7 +153,7 @@ export default function Attendance() {
         return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
     };
 
-    const LATE_CUTOFF = "09:05";
+    const LATE_CUTOFF = "09:35";
     const toMinutes = (t: string) => {
         if (!t) return null;
         const [h, m] = t.slice(0, 5).split(":").map(Number);

@@ -1795,6 +1795,9 @@ namespace AkerpSuite.Server.Services
             if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Message))
                 throw new ArgumentException("Title and message are required.");
 
+            if (request.ExpiresAt.HasValue && request.ExpiresAt.Value <= DateTime.Now)
+                throw new ArgumentException("Expiry date future mein honi chahiye.");
+
             var validPriorities = new[] { "Normal", "Important", "Urgent" };
             if (!validPriorities.Contains(request.Priority))
                 request.Priority = "Normal";
@@ -1818,7 +1821,8 @@ namespace AkerpSuite.Server.Services
                 request.Priority,
                 createdBy,
                 createdByName,
-                targets);
+                targets,
+                request.ExpiresAt);
         }
 
         public Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId)

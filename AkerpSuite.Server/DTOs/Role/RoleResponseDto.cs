@@ -662,6 +662,7 @@ namespace AkerpSuite.Server.DTOs.Role
         public bool IsActive { get; set; }
         public DateTime? DeletedAt { get; set; }
         public string? TargetSummary { get; set; }
+        public DateTime? ExpiresAt { get; set; }
     }
     public class BirthdayDto
     {

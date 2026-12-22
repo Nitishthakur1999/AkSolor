@@ -546,5 +546,8 @@ namespace AkerpSuite.Server.DTOs.Role
         public string Message { get; set; } = string.Empty;
         public string Priority { get; set; } = "Normal";
         public List<AnnouncementTargetDto>? Targets { get; set; }
+        public DateTime? ExpiresAt { get; set; }   
+
     }
+
 }

@@ -260,7 +260,7 @@ namespace AkerpSuite.Server.Repositories
         #endregion
 
         #region Announcements
-        Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName, List<AnnouncementTargetDto> targets);
+        Task<int> CreateAnnouncementAsync(string title, string message, string priority, int createdBy, string createdByName, List<AnnouncementTargetDto> targets, DateTime? expiresAt);
         Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId);
         Task MarkAnnouncementReadAsync(int announcementId, int employeeId);
         Task<IEnumerable<AnnouncementManageDto>> GetAllAnnouncementsAsync(int createdBy);
