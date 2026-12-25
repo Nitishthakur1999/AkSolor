@@ -29,6 +29,41 @@ namespace AkerpSuite.Server.Controllers
         private string CurrentRole => User.GetRole();
 
 
+        #region Push notification device token
+
+        public record PushRequestDto(string Title, string Message, bool IsReminder = false);
+
+        [HttpPost("device-token")]
+        public async Task<IActionResult> SaveDeviceToken([FromBody] DeviceTokenDto request)
+        {
+            if (!User.TryGetEmpId(out var empId))
+                return StatusCode(403, ApiResponseDto<object>.Fail("Account is not linked to an employee record."));
+
+            if (string.IsNullOrWhiteSpace(request.Token))
+                return BadRequest(ApiResponseDto<object>.Fail("Token required."));
+
+            await _service.SaveDeviceTokenAsync(empId, request.Token);
+            return Ok(ApiResponseDto<bool>.Ok(true, "Device token saved."));
+        }
+
+        [HttpPost("push/{empId:int}")]
+        [Authorize(Roles = "CMD,Director,Sr. Manager (HR & Social Media)")]
+        public async Task<IActionResult> PushToEmployee(int empId, [FromBody] PushRequestDto request)
+        {
+            var sent = await _service.SendToEmployeeAsync(empId, request.Title, request.Message, request.IsReminder);
+            return Ok(new { success = sent > 0, sent });
+        }
+
+        [HttpPost("push-all")]
+        [Authorize(Roles = "CMD,Director,Sr. Manager (HR & Social Media)")]
+        public async Task<IActionResult> PushAll([FromBody] PushRequestDto request)
+        {
+            var sent = await _service.SendToAllAsync(request.Title, request.Message);
+            return Ok(new { success = true, sent });
+        }
+
+        #endregion
+
         #region HR – Employee Documents (Upload/Update/Delete)
 
         [HttpPost("document/upload")]
@@ -1446,6 +1481,17 @@ namespace AkerpSuite.Server.Controllers
             return Ok(new { Success = true, Data = data });
         }
 
+        #endregion
+
+        #region our Teams
+
+        [HttpGet("our-team")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetOurTeam()
+        {
+            var data = await _service.GetOurTeamAsync();
+            return Ok(ApiResponseDto<IEnumerable<OurTeamResponseDto>>.Ok(data));
+        }
         #endregion
     }
 }

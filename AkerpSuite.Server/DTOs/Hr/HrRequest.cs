@@ -721,4 +721,5 @@ namespace AkerpSuite.Server.DTOs.Hr
         Paid,
         Cancelled
     }
+    public record DeviceTokenDto(string Token);
 }

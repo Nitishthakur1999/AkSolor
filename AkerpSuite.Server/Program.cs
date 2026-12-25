@@ -3,6 +3,8 @@ using AkerpSuite.Server.Helpers;
 using AkerpSuite.Server.Middleware;
 using AkerpSuite.Server.Repositories;
 using AkerpSuite.Server.Services;
+using FirebaseAdmin;
+using Google.Apis.Auth.OAuth2;
 using Hangfire;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.ResponseCompression;
@@ -145,6 +147,20 @@ builder.Services.AddCors(options =>
 });
 
 Dapper.DefaultTypeMap.MatchNamesWithUnderscores = true;
+
+// Firebase (push notifications)
+var firebaseKeyPath = Path.Combine(builder.Environment.ContentRootPath, "firebase-service-account.json");
+if (File.Exists(firebaseKeyPath))
+{
+    FirebaseApp.Create(new AppOptions
+    {
+        Credential = GoogleCredential.FromFile(firebaseKeyPath)
+    });
+}
+else
+{
+    Console.WriteLine($"[Firebase] Key file nahi mili: {firebaseKeyPath}");
+}
 
 var app = builder.Build();
 

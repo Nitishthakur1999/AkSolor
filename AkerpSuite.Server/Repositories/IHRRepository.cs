@@ -4,6 +4,13 @@ namespace AkerpSuite.Server.Repositories
 {
     public interface IHRRepository
     {
+
+        #region Push notification device token
+        Task SaveDeviceTokenAsync(int empId, string token);
+        Task<IEnumerable<string>> GetDeviceTokensAsync(int empId);
+        Task<IEnumerable<string>> GetAllDeviceTokensAsync();
+        #endregion
+
         #region Employee Documents
 
         Task<EmployeeDocumentResponseDto> UploadDocumentAsync(EmployeeDocumentRequestDto request);
@@ -268,6 +275,10 @@ namespace AkerpSuite.Server.Repositories
         #region GRN (Goods Receipt)
         Task<GrnResponseDto> CreateGrnAsync(GrnRequestDto request);
         Task<IEnumerable<GrnResponseDto>> GetGrnsByPoAsync(int poId);
+        #endregion
+
+        #region our Teams
+        Task<IEnumerable<OurTeamResponseDto>> GetOurTeamAsync();
         #endregion
     }
 }

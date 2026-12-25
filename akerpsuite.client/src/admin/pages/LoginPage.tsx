@@ -3,6 +3,7 @@ import logo from "@/assets/logo.png";
 import { tokenService } from "@/services/tokenService";
 
 const API_BASE = "/api";
+const MAIN_SITE_URL = "https://aks.solar"; // apni main website ka URL
 const SUN = { x: 220, y: 320 };
 
 function polar(radius: number, angleDeg: number) {
@@ -312,6 +313,14 @@ export default function LoginPage() {
                             </div>
                         </form>
                     </div>
+
+                    {/* Back to main website */}
+                    <a
+                        href={MAIN_SITE_URL}
+                        className="mt-5 w-full py-3.5 rounded-xl border border-slate-300 bg-white text-[#0b2532] font-bold text-sm hover:bg-slate-50 transition-colors flex items-center justify-center gap-2"
+                    >
+                        <i className="fa-solid fa-arrow-left text-amber-500" /> Back to Main Website
+                    </a>
                 </div>
             </div>
         </div>

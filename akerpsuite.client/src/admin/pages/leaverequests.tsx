@@ -472,7 +472,7 @@ export default function LeaveRequests() {
                                     <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-widest text-slate-500">Duration</th>
                                     <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-widest text-slate-500">Reason</th>
                                     <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-widest text-slate-500">Status</th>
-                                    <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-widest text-slate-800 text-center min-w-[260px] sticky right-0 bg-slate-50 z-10 shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.08)]">Actions</th>
+                                    <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-widest text-slate-800 text-center min-w-[260px] bg-slate-50 lg:sticky lg:right-0 lg:z-10 lg:shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.08)]">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 text-sm">
@@ -608,7 +608,7 @@ export default function LeaveRequests() {
                                                     </div>
                                                 )}
                                             </td>
-                                            <td className="px-6 py-4 align-middle text-center min-w-[260px] sticky right-0 bg-white group-hover:bg-slate-50 z-10 shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.08)]">
+                                            <td className="px-6 py-4 align-middle text-center min-w-[260px] bg-white group-hover:bg-slate-50 lg:sticky lg:right-0 lg:z-10 lg:shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.08)]">
                                                 {activeTab === "hr" && req.status === "Pending" ? (
                                                     awaitingOut ? (
                                                         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 italic">

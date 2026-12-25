@@ -8,6 +8,12 @@ namespace AkerpSuite.Server.Services
     public interface IHRService
     {
 
+        #region Push notification device token
+        Task SaveDeviceTokenAsync(int empId, string token);
+        Task<int> SendToEmployeeAsync(int empId, string title, string body, bool isReminder = false);
+        Task<int> SendToAllAsync(string title, string body, bool isReminder = false);
+        #endregion
+
         #region Employee Documents
         Task<EmployeeDocumentResponseDto> UploadDocumentAsync(EmployeeDocumentRequestDto request, CancellationToken cancellationToken = default);
         Task<IEnumerable<EmployeeDocumentResponseDto>> GetEmployeeDocumentsAsync(int empId, CancellationToken cancellationToken = default);
@@ -264,7 +270,10 @@ namespace AkerpSuite.Server.Services
         #region Report Access
         Task<bool> CanViewEmployeeAsync(int viewerEmpId, string viewerRole, int targetEmpId);
         Task<HashSet<int>> GetViewableEmployeeIdsAsync(int viewerEmpId, string viewerRole);
-        
+
+        #endregion
+        #region our Teams
+        Task<IEnumerable<OurTeamResponseDto>> GetOurTeamAsync();
         #endregion
 
     }

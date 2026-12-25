@@ -17,6 +17,35 @@ namespace AkerpSuite.Server.Repositories
             _context = context;
         }
 
+        #region Push notification device token
+
+        public async Task SaveDeviceTokenAsync(int empId, string token)
+        {
+            using var connection = _context.CreateConnection();
+
+            var parameters = new DynamicParameters();
+            parameters.Add("p_employee_id", empId);
+            parameters.Add("p_token", token);
+
+            await connection.ExecuteAsync(
+                "sp_device_token_save",
+                parameters,
+                commandType: CommandType.StoredProcedure);
+        }
+        public async Task<IEnumerable<string>> GetAllDeviceTokensAsync()
+        {
+            using var connection = _context.CreateConnection();
+            return await connection.QueryAsync<string>("sp_device_token_get_all",
+                commandType: CommandType.StoredProcedure);
+        }
+        public async Task<IEnumerable<string>> GetDeviceTokensAsync(int empId)
+        {
+            using var connection = _context.CreateConnection();
+            return await connection.QueryAsync<string>("sp_device_token_get_by_employee",
+                new { p_employee_id = empId }, commandType: CommandType.StoredProcedure);
+        }
+        #endregion
+
         #region Employee Documents
 
         public async Task<EmployeeDocumentResponseDto> UploadDocumentAsync(EmployeeDocumentRequestDto request)
@@ -373,14 +402,14 @@ namespace AkerpSuite.Server.Repositories
                 new { p_leave_id = leaveId, p_reliever_emp_id = relieverEmpId, p_action = action, p_remarks = remarks },
                 commandType: CommandType.StoredProcedure);
         }
-        
+
         public async Task<SelfLeaveResponseDto> ApplyLeaveAsync(int empId, SelfLeaveRequestDto request)
         {
             using var connection = _context.CreateConnection();
 
             var parameters = new DynamicParameters();
             parameters.Add("p_emp_id", empId);
-            parameters.Add("p_leave_type_id", request.LeaveTypeId);       
+            parameters.Add("p_leave_type_id", request.LeaveTypeId);
             parameters.Add("p_from_date", request.FromDate);
             parameters.Add("p_to_date", request.ToDate);
             parameters.Add("p_total_days", request.TotalDays);
@@ -468,7 +497,7 @@ namespace AkerpSuite.Server.Repositories
         }
 
         public async Task<IEnumerable<SelfAttendanceRegularizationResponseDto>> GetMyRegularizationRequestsAsync(
-           int empId, string? status, string? requestType = null)   
+           int empId, string? status, string? requestType = null)
         {
             using var connection = _context.CreateConnection();
 
@@ -2505,6 +2534,15 @@ namespace AkerpSuite.Server.Repositories
             return headers;
         }
 
+        #endregion
+
+        #region Our Teams
+        public async Task<IEnumerable<OurTeamResponseDto>> GetOurTeamAsync()
+        {
+            using var conn = _context.CreateConnection();
+            return await conn.QueryAsync<OurTeamResponseDto>(
+                "sp_our_team_get", commandType: CommandType.StoredProcedure);
+        }
         #endregion
     }
 }

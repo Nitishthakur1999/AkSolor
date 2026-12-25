@@ -3,6 +3,8 @@ using AkerpSuite.Server.DTOs.Hr;
 using AkerpSuite.Server.Helpers;
 using AkerpSuite.Server.Repositories;
 using Microsoft.Extensions.Logging;
+using FirebaseAdmin.Messaging;
+
 
 namespace AkerpSuite.Server.Services
 {
@@ -46,6 +48,75 @@ namespace AkerpSuite.Server.Services
             request.DurationHours = 0.02m;
             request.TotalDays = 0.01m;
         }
+
+        #region Push notification device token
+
+        public Task SaveDeviceTokenAsync(int empId, string token)
+            => _repository.SaveDeviceTokenAsync(empId, token);
+
+        private static FirebaseAdmin.Messaging.AndroidConfig AndroidSettings(bool isReminder) => new()
+        {
+            Priority = FirebaseAdmin.Messaging.Priority.High,
+            Notification = new FirebaseAdmin.Messaging.AndroidNotification
+            {
+                ChannelId = isReminder ? "aks_reminders" : "aks_alerts"
+            }
+        };
+
+        public async Task<int> SendToEmployeeAsync(int empId, string title, string body, bool isReminder = false)
+        {
+            var sent = 0;
+            foreach (var token in await _repository.GetDeviceTokensAsync(empId))
+            {
+                try
+                {
+                    await FirebaseAdmin.Messaging.FirebaseMessaging.DefaultInstance.SendAsync(
+                        new FirebaseAdmin.Messaging.Message
+                        {
+                            Token = token,
+                            Notification = new FirebaseAdmin.Messaging.Notification { Title = title, Body = body },
+                            Android = AndroidSettings(isReminder)
+                        });
+                    sent++;
+                }
+                catch (FirebaseAdmin.Messaging.FirebaseMessagingException ex)
+                {
+                    Console.WriteLine($"[Push] {ex.MessagingErrorCode}: {ex.Message}");
+                }
+            }
+            return sent;
+        }
+
+        public async Task<int> SendToAllAsync(string title, string body, bool isReminder = false)
+        {
+            var sent = 0;
+            var errors = new List<string>();
+            var tokens = (await _repository.GetAllDeviceTokensAsync()).ToList();
+
+            foreach (var batch in tokens.Chunk(500))
+            {
+                var response = await FirebaseAdmin.Messaging.FirebaseMessaging.DefaultInstance
+                    .SendEachForMulticastAsync(new FirebaseAdmin.Messaging.MulticastMessage
+                    {
+                        Tokens = batch.ToList(),
+                        Notification = new FirebaseAdmin.Messaging.Notification { Title = title, Body = body },
+                        Android = AndroidSettings(isReminder)
+                    });
+
+                errors.AddRange(response.Responses
+                    .Where(r => !r.IsSuccess)
+                    .Select(r => $"{r.Exception?.MessagingErrorCode}: {r.Exception?.Message}"));
+
+                sent += response.SuccessCount;
+            }
+
+            if (sent == 0)
+                throw new Exception($"Tokens: {tokens.Count} | {string.Join(" | ", errors.Distinct())}");
+
+            return sent;
+        }
+
+        #endregion
 
         #region Employee Documents
 
@@ -1280,6 +1351,8 @@ namespace AkerpSuite.Server.Services
         }
 
         #endregion
-
+        #region our Teams
+        public Task<IEnumerable<OurTeamResponseDto>> GetOurTeamAsync() => _repository.GetOurTeamAsync();
+        #endregion
     }
 }

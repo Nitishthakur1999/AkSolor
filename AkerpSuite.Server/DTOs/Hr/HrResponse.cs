@@ -739,5 +739,11 @@ namespace AkerpSuite.Server.DTOs.Hr
         public string AmountInWords { get; set; }
         public List<PurchaseInvoiceItemResponseDto> Items { get; set; } = new();
     }
-
+    public class OurTeamResponseDto
+    {
+        public string? PhotoPath { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string? Department { get; set; }
+        public string? Designation { get; set; }
+    }
 }
