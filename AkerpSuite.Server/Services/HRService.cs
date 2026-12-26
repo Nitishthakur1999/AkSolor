@@ -51,6 +51,8 @@ namespace AkerpSuite.Server.Services
 
         #region Push notification device token
 
+        private const string HrRole = "Sr. Manager (HR & Social Media)";
+
         public Task SaveDeviceTokenAsync(int empId, string token)
             => _repository.SaveDeviceTokenAsync(empId, token);
 
@@ -62,11 +64,13 @@ namespace AkerpSuite.Server.Services
                 ChannelId = isReminder ? "aks_reminders" : "aks_alerts"
             }
         };
-
         public async Task<int> SendToEmployeeAsync(int empId, string title, string body, bool isReminder = false)
         {
             var sent = 0;
-            foreach (var token in await _repository.GetDeviceTokensAsync(empId))
+            var errors = new List<string>();
+            var tokens = (await _repository.GetDeviceTokensAsync(empId)).ToList();
+
+            foreach (var token in tokens)
             {
                 try
                 {
@@ -81,16 +85,17 @@ namespace AkerpSuite.Server.Services
                 }
                 catch (FirebaseAdmin.Messaging.FirebaseMessagingException ex)
                 {
-                    Console.WriteLine($"[Push] {ex.MessagingErrorCode}: {ex.Message}");
+                    _logger.LogWarning("Push failed: {Code} {Error}", ex.MessagingErrorCode, ex.Message);
+                    errors.Add($"{ex.MessagingErrorCode}: {ex.Message}");
                 }
             }
+
             return sent;
         }
 
         public async Task<int> SendToAllAsync(string title, string body, bool isReminder = false)
         {
             var sent = 0;
-            var errors = new List<string>();
             var tokens = (await _repository.GetAllDeviceTokensAsync()).ToList();
 
             foreach (var batch in tokens.Chunk(500))
@@ -102,18 +107,44 @@ namespace AkerpSuite.Server.Services
                         Notification = new FirebaseAdmin.Messaging.Notification { Title = title, Body = body },
                         Android = AndroidSettings(isReminder)
                     });
-
-                errors.AddRange(response.Responses
-                    .Where(r => !r.IsSuccess)
-                    .Select(r => $"{r.Exception?.MessagingErrorCode}: {r.Exception?.Message}"));
-
                 sent += response.SuccessCount;
             }
-
-            if (sent == 0)
-                throw new Exception($"Tokens: {tokens.Count} | {string.Join(" | ", errors.Distinct())}");
-
             return sent;
+        }
+
+        public async Task NotifyAsync(int empId, string title, string body)
+        {
+            try { await SendToEmployeeAsync(empId, title, body); }
+            catch (Exception ex) { _logger.LogWarning(ex, "Push failed for EmpId {EmpId}", empId); }
+        }
+
+        public async Task NotifyRoleAsync(string roleName, string title, string body)
+        {
+            try
+            {
+                var role = (await _adminRepository.GetRolesAsync()).FirstOrDefault(r =>
+                    string.Equals(r.RoleName, roleName, StringComparison.OrdinalIgnoreCase));
+                if (role == null) return;
+
+                foreach (var e in await _adminRepository.GetAllEmployeesAsync(null, role.RoleId, "Active", null))
+                    await NotifyAsync(e.EmpId, title, body);
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "Push failed for role {Role}", roleName); }
+        }
+
+        public async Task NotifyLeaveAppliedAsync(int leaveId, int? relieverEmpId = null)
+        {
+            try
+            {
+                var leave = await _adminRepository.GetLeaveRequestByIdAsync(leaveId);
+                var name = leave?.FullName ?? "An employee";
+
+                await NotifyRoleAsync(HrRole, "New Leave Request", $"{name} has applied for leave.");
+
+                if (relieverEmpId.HasValue)
+                    await NotifyAsync(relieverEmpId.Value, "Reliever Request", $"{name} has selected you as a reliever.");
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "Push failed for leave {LeaveId}", leaveId); }
         }
 
         #endregion
@@ -150,6 +181,8 @@ namespace AkerpSuite.Server.Services
                 _logger.LogInformation(
                     "Document '{DocName}' uploaded for employee {EmpId}.",
                     request.DocName, request.EmpId);
+
+                await NotifyAsync(request.EmpId, "New Document", "A new file has been added to your documents.");
 
                 return result;
             }
@@ -426,6 +459,11 @@ namespace AkerpSuite.Server.Services
                 "Employee {EmpId} applied for {Kind} {LeaveId}.",
                 empId, isShortLeave ? "short leave" : "leave", result.LeaveId);
 
+            if (isShortLeave)
+                await NotifyRoleAsync(HrRole, "New Short Leave Request", "A new short leave request has been submitted.");
+            else
+                await NotifyLeaveAppliedAsync(result.LeaveId, request.RelieverEmployeeId);
+
             return result;
         }
 
@@ -447,6 +485,8 @@ namespace AkerpSuite.Server.Services
             var requestId = await _repository.CreateRegularizationRequestAsync(empId, request);
 
             _logger.LogInformation("Employee {EmpId} raised attendance regularization {RequestId}.", empId, requestId);
+
+            await NotifyRoleAsync(HrRole, "Regularization Request", "A new attendance regularization request has been submitted.");
 
             return requestId;
         }
@@ -488,6 +528,34 @@ namespace AkerpSuite.Server.Services
         public Task<IEnumerable<RelieverLeaveRequestDto>> GetRelieverRequestsAsync(int empId, string? status)
              => _repository.GetRelieverRequestsAsync(empId, status);
 
+        //public async Task<string> RelieverActionAsync(int leaveId, int empId, RelieverActionDto dto)
+        //{
+        //    var result = await _repository.RelieverActionAsync(leaveId, empId, dto.Action, dto.Remarks);
+
+        //    if (!result.Success)
+        //        throw new InvalidOperationException(result.Message);
+
+        //    _logger.LogInformation("Reliever {EmpId} did {Action} on leave {LeaveId}.", empId, dto.Action, leaveId);
+        //    return result.Message;
+        //}
+
+        //public async Task<string> ShortLeavePunchOutAsync(int leaveId, int empId)
+        //{
+        //    await _repository.ShortLeavePunchOutAsync(leaveId, empId);
+        //    _logger.LogInformation("Employee {EmpId} punched out for short leave {LeaveId}.", empId, leaveId);
+        //    return "Punched out. Please punch in when you are back.";
+        //}
+
+        //public async Task<string> ShortLeavePunchInAsync(int leaveId, int empId)
+        //{
+        //    var shiftHours = _configuration.GetValue("Leave:ShiftHours", 8m);
+        //    if (shiftHours <= 0) shiftHours = 8m;
+
+        //    await _repository.ShortLeavePunchInAsync(leaveId, empId, shiftHours);
+        //    _logger.LogInformation("Employee {EmpId} punched in for short leave {LeaveId}.", empId, leaveId);
+        //    return "Punched in. Your short leave has been recorded.";
+        //}
+
         public async Task<string> RelieverActionAsync(int leaveId, int empId, RelieverActionDto dto)
         {
             var result = await _repository.RelieverActionAsync(leaveId, empId, dto.Action, dto.Remarks);
@@ -496,6 +564,15 @@ namespace AkerpSuite.Server.Services
                 throw new InvalidOperationException(result.Message);
 
             _logger.LogInformation("Reliever {EmpId} did {Action} on leave {LeaveId}.", empId, dto.Action, leaveId);
+
+            try
+            {
+                var leave = await _adminRepository.GetLeaveRequestByIdAsync(leaveId);
+                if (leave != null)
+                    await NotifyAsync(leave.EmpId, "Reliever Response", "Your reliever has responded to your leave request.");
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "Push failed for leave {LeaveId}", leaveId); }
+
             return result.Message;
         }
 
@@ -503,6 +580,7 @@ namespace AkerpSuite.Server.Services
         {
             await _repository.ShortLeavePunchOutAsync(leaveId, empId);
             _logger.LogInformation("Employee {EmpId} punched out for short leave {LeaveId}.", empId, leaveId);
+            await NotifyRoleAsync(HrRole, "Short Leave Punch Out", "An employee has punched out for short leave.");
             return "Punched out. Please punch in when you are back.";
         }
 
@@ -513,8 +591,10 @@ namespace AkerpSuite.Server.Services
 
             await _repository.ShortLeavePunchInAsync(leaveId, empId, shiftHours);
             _logger.LogInformation("Employee {EmpId} punched in for short leave {LeaveId}.", empId, leaveId);
+            await NotifyRoleAsync(HrRole, "Short Leave Punch In", "An employee has returned from short leave.");
             return "Punched in. Your short leave has been recorded.";
         }
+
 
         #endregion
 
@@ -761,8 +841,12 @@ namespace AkerpSuite.Server.Services
         #endregion
 
         #region EmployeePromotion
-        public Task<int> PromoteAsync(PromoteEmployeeRequestDto request)
-            => _repository.PromoteAsync(request);
+        public async Task<int> PromoteAsync(PromoteEmployeeRequestDto request)
+        {
+            var id = await _repository.PromoteAsync(request);
+            await NotifyAsync(request.EmpId, "Promotion", "Congratulations! You have been promoted.");
+            return id;
+        }
         public Task<IEnumerable<EmployeePromotionResponseDto>> GetHistoryByEmpAsync(int empId)
             => _repository.GetHistoryByEmpAsync(empId);
         public Task<IEnumerable<EmployeePromotionResponseDto>> GetAllAsync(DateTime? fromDate, DateTime? toDate)
@@ -776,8 +860,12 @@ namespace AkerpSuite.Server.Services
         #endregion
 
         #region SalaryIncrement
-        public Task<int> AddIncrementAsync(AddSalaryIncrementRequestDto request)
-            => _repository.AddIncrementAsync(request);
+        public async Task<int> AddIncrementAsync(AddSalaryIncrementRequestDto request)
+        {
+            var id = await _repository.AddIncrementAsync(request);
+            await NotifyAsync(request.EmpId, "Salary Update", "Your salary has been updated.");
+            return id;
+        }
 
         public Task<EmployeeSalaryVersionResponseDto?> GetCurrentAsync(int empId)
             => _repository.GetCurrentAsync(empId);
@@ -1351,7 +1439,8 @@ namespace AkerpSuite.Server.Services
         }
 
         #endregion
-        #region our Teams
+
+        #region Our Teams
         public Task<IEnumerable<OurTeamResponseDto>> GetOurTeamAsync() => _repository.GetOurTeamAsync();
         #endregion
     }

@@ -277,7 +277,7 @@ namespace AkerpSuite.Server.Repositories
         Task<IEnumerable<GrnResponseDto>> GetGrnsByPoAsync(int poId);
         #endregion
 
-        #region our Teams
+        #region Our Teams
         Task<IEnumerable<OurTeamResponseDto>> GetOurTeamAsync();
         #endregion
     }

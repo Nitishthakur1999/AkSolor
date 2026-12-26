@@ -12,6 +12,9 @@ namespace AkerpSuite.Server.Services
         Task SaveDeviceTokenAsync(int empId, string token);
         Task<int> SendToEmployeeAsync(int empId, string title, string body, bool isReminder = false);
         Task<int> SendToAllAsync(string title, string body, bool isReminder = false);
+        Task NotifyAsync(int empId, string title, string body);
+        Task NotifyRoleAsync(string roleName, string title, string body);
+        Task NotifyLeaveAppliedAsync(int leaveId, int? relieverEmpId = null);
         #endregion
 
         #region Employee Documents
@@ -272,7 +275,8 @@ namespace AkerpSuite.Server.Services
         Task<HashSet<int>> GetViewableEmployeeIdsAsync(int viewerEmpId, string viewerRole);
 
         #endregion
-        #region our Teams
+
+        #region Our Teams
         Task<IEnumerable<OurTeamResponseDto>> GetOurTeamAsync();
         #endregion
 

@@ -26,6 +26,7 @@ namespace AkerpSuite.Server.Services
         private const string RegularizationTemplatePath = "Templates/Regularization_of_Service_Template.docx";
         private const string RelievingTemplatePath = "Templates/Relieving_Letter_Template.docx";
         private const decimal SHORT_LEAVE_MAX_HOURS_FALLBACK = 3m;
+        private const string HrRole = "Sr. Manager (HR & Social Media)";
         public AdminService(
             IAdminRepositories repository,
             FileUploadHelper fileUploadHelper,
@@ -555,7 +556,17 @@ namespace AkerpSuite.Server.Services
                 && TimeSpan.Parse(request.CheckOut) < TimeSpan.Parse(request.CheckIn))
                 throw new InvalidOperationException("Check-out time cannot be before check-in time.");
 
-            return await _repository.MarkAttendanceAsync(request);
+            var result = await _repository.MarkAttendanceAsync(request);
+
+            if (result.LateMinutes > 0 && string.IsNullOrEmpty(request.CheckOut))
+            {
+                await _hrService.NotifyAsync(request.EmpId, "Late Punch In",
+                    $"You are {result.LateMinutes} minutes late.");
+                await _hrService.NotifyRoleAsync(HrRole, "Late Attendance",
+                    "An employee has punched in late.");
+            }
+
+            return result;
         }
 
         public async Task<bool> EditAttendanceAsync(int attId, AttendanceRequestDto request)
@@ -584,7 +595,12 @@ namespace AkerpSuite.Server.Services
             if (string.IsNullOrWhiteSpace(request.Reason))
                 throw new InvalidOperationException("Reason is required for regularization request.");
 
-            return await _repository.CreateRegRequestAsync(request);
+            var requestId = await _repository.CreateRegRequestAsync(request);
+
+            await _hrService.NotifyRoleAsync(HrRole, "Regularization Request",
+                "A new attendance regularization request has been submitted.");
+
+            return requestId;
         }
 
         public async Task<IEnumerable<AttendanceRegResponseDto>> GetAllRegRequestsAsync(
@@ -610,6 +626,16 @@ namespace AkerpSuite.Server.Services
             var result = await _repository.RegActionAsync(requestId, status, approvedBy);
             if (!result)
                 throw new InvalidOperationException("Request not found or already processed.");
+
+            try
+            {
+                var reg = (await _repository.GetAllRegRequestsAsync(null, status, null))
+                    .FirstOrDefault(r => r.RequestId == requestId);
+                if (reg != null)
+                    await _hrService.NotifyAsync(reg.EmpId, $"Attendance Request {status}",
+                        $"Your attendance request has been {status.ToLower()}.");
+            }
+            catch (Exception ex) { Console.WriteLine($"[Push] {ex.Message}"); }
 
             return result;
         }
@@ -846,6 +872,9 @@ namespace AkerpSuite.Server.Services
                 "New leave request submitted for approval"
             );
 
+            if (result.LeaveId > 0)
+                await _hrService.NotifyLeaveAppliedAsync(result.LeaveId);
+
             return result;
         }
         public async Task<IEnumerable<LeaveRequestResponseDto>> GetAllLeaveRequestsAsync(
@@ -914,6 +943,17 @@ namespace AkerpSuite.Server.Services
                     leaveId,
                     $"{leave.FullName}'s leave request forwarded to you for approval"
                 );
+
+                await _hrService.NotifyRoleAsync(request.ForwardedToRole!, "Leave Approval",
+                    $"{leave.FullName}'s leave request has been forwarded to you for approval.");
+                await _hrService.NotifyAsync(leave.EmpId, "Leave Forwarded",
+                    $"Your leave request has been forwarded to {request.ForwardedToRole}.");
+            }
+
+            if (result && (request.Status == "Approved" || request.Status == "Rejected"))
+            {
+                await _hrService.NotifyAsync(leave.EmpId, $"Leave {request.Status}",
+                    $"Your leave request has been {request.Status.ToLower()}.");
             }
 
             return result;
@@ -943,6 +983,15 @@ namespace AkerpSuite.Server.Services
                 request.PunchInTime.Value,
                 request.Remarks,
                 shiftHours);
+
+            try
+            {
+                var leave = await _repository.GetLeaveRequestByIdAsync(leaveId);
+                if (leave != null)
+                    await _hrService.NotifyAsync(leave.EmpId, "Short Leave Updated",
+                        "HR has updated your punch time.");
+            }
+            catch (Exception ex) { Console.WriteLine($"[Push] {ex.Message}"); }
         }
 
         //Bank entey detail
@@ -1043,6 +1092,15 @@ namespace AkerpSuite.Server.Services
 
             await _repository.ApplyLoanEmiAsync(request.Month, request.Year);
 
+            try
+            {
+                var details = await _repository.GetPayrollDetailsAsync(request.Month, request.Year, null);
+                foreach (var empId in details.Select(d => d.EmpId).Distinct())
+                    await _hrService.NotifyAsync(empId, "Salary Finalized",
+                        $"Your salary for {request.Month}/{request.Year} has been finalized.");
+            }
+            catch (Exception ex) { Console.WriteLine($"[Push] {ex.Message}"); }
+
             return count;
         }
 
@@ -1087,7 +1145,12 @@ namespace AkerpSuite.Server.Services
             if (!validTypes.Contains(request.DeductionType))
                 throw new InvalidOperationException($"Invalid deduction type '{request.DeductionType}'.");
 
-            return await _repository.AddDeductionAsync(request);
+            var id = await _repository.AddDeductionAsync(request);
+
+            await _hrService.NotifyAsync(request.EmpId, "Salary Deduction",
+                "A salary deduction entry has been added for you.");
+
+            return id;
         }
 
         public async Task<bool> DeductionActionAsync(SalaryDeductionActionDto request)
@@ -1141,7 +1204,12 @@ namespace AkerpSuite.Server.Services
             if (request.LoanDate == default)
                 throw new InvalidOperationException("Loan date is required.");
 
-            return await _repository.CreateLoanAsync(request);
+            var id = await _repository.CreateLoanAsync(request);
+
+            await _hrService.NotifyRoleAsync(HrRole, "Loan Request",
+                "A new loan or advance request has been submitted.");
+
+            return id;
         }
 
         public async Task<IEnumerable<LoanResponseDto>> GetLoansByEmpAsync(int empId)
@@ -1198,6 +1266,9 @@ namespace AkerpSuite.Server.Services
             var otId = await _repository.CreateOvertimeAsync(request);
             if (otId == -1)
                 throw new InvalidOperationException("An overtime entry already exists for this employee on this date.");
+
+            await _hrService.NotifyRoleAsync(HrRole, "Overtime Request",
+                "A new overtime request has been submitted.");
 
             return otId;
         }
@@ -1261,7 +1332,12 @@ namespace AkerpSuite.Server.Services
         #region Job Requisition
         public async Task<int> CreateRequisitionAsync(JobRequisitionRequestDto request)
         {
-            return await _repository.CreateRequisitionAsync(request);
+            var id = await _repository.CreateRequisitionAsync(request);
+
+            await _hrService.NotifyRoleAsync(HrRole, "Job Requisition",
+                "A new job requisition has been created.");
+
+            return id;
         }
 
         public async Task<bool> ActionRequisitionAsync(JobRequisitionActionDto request)
@@ -1815,7 +1891,7 @@ namespace AkerpSuite.Server.Services
                 .Select(g => g.First())
                 .ToList();
 
-            return await _repository.CreateAnnouncementAsync(
+            var id = await _repository.CreateAnnouncementAsync(
                 request.Title.Trim(),
                 request.Message.Trim(),
                 request.Priority,
@@ -1823,6 +1899,32 @@ namespace AkerpSuite.Server.Services
                 createdByName,
                 targets,
                 request.ExpiresAt);
+
+            try
+            {
+                if (targets.Count == 0)
+                {
+                    await _hrService.SendToAllAsync(request.Title.Trim(), request.Message.Trim());
+                }
+                else
+                {
+                    var empIds = new HashSet<int>();
+                    foreach (var t in targets)
+                    {
+                        if (t.Type == "Employee")
+                            empIds.Add(t.Id);
+                        else
+                            foreach (var e in await _repository.GetAllEmployeesAsync(t.Id, null, "Active", null))
+                                empIds.Add(e.EmpId);
+                    }
+
+                    foreach (var empId in empIds)
+                        await _hrService.NotifyAsync(empId, request.Title.Trim(), request.Message.Trim());
+                }
+            }
+            catch (Exception ex) { Console.WriteLine($"[Push] {ex.Message}"); }
+
+            return id;
         }
 
         public Task<IEnumerable<AnnouncementResponseDto>> GetActiveAnnouncementsAsync(int employeeId)

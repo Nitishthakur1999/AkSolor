@@ -58,7 +58,7 @@ namespace AkerpSuite.Server.Controllers
         [Authorize(Roles = "CMD,Director,Sr. Manager (HR & Social Media)")]
         public async Task<IActionResult> PushAll([FromBody] PushRequestDto request)
         {
-            var sent = await _service.SendToAllAsync(request.Title, request.Message);
+            var sent = await _service.SendToAllAsync(request.Title, request.Message, request.IsReminder);
             return Ok(new { success = true, sent });
         }
 
@@ -1483,7 +1483,7 @@ namespace AkerpSuite.Server.Controllers
 
         #endregion
 
-        #region our Teams
+        #region Our Teams
 
         [HttpGet("our-team")]
         [AllowAnonymous]
